@@ -1,0 +1,41 @@
+{
+  "status": "200",
+  "company_list": [
+    {
+      "id": 6072,
+      "company": "Elip AI",
+      "company_code": "ELIP AI2026-271",
+      "academicyear": "2026-27",
+      "placementtype": "Internship + Performance based PPO",
+      "minPackage": 25.0,
+      "maxPackage": 25.0,
+      "regStartdate": "18-Nov-2026",
+      "regEnddate": "25-Dec-2026",
+      "regStarttime": "17:09",
+      "regEndtime": "13:05",
+      "isactive": true,
+      "tpoprogram": [],
+      "programnew": [],
+      "organization": [],
+      "unknown_future_field": "should_not_break"
+    },
+    {
+      "id": 6073,
+      "company": "Sample Corp",
+      "company_code": "SAMPLE2026-271",
+      "academicyear": "2026-27",
+      "placementtype": "Full Time",
+      "minPackage": null,
+      "maxPackage": null,
+      "regStartdate": null,
+      "regEnddate": null,
+      "regStarttime": null,
+      "regEndtime": null,
+      "isactive": false,
+      "tpoprogram": [],
+      "programnew": [],
+      "organization": []
+    }
+  ]
+}
+

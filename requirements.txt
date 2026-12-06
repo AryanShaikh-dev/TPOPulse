@@ -1,0 +1,23 @@
+# Core HTTP & Validation (Phase 1)
+httpx[http2,brotli]==0.28.1
+pydantic==2.10.6
+pydantic-settings==2.8.1
+
+# Browser Auth (Phase 2 - login-only by default; see ADR-001)
+playwright==1.50.0
+
+# Database & Migrations (Phase 3)
+sqlalchemy==2.0.38
+psycopg[binary]==3.2.5
+alembic==1.14.1
+
+# Web & Health Endpoint (Phase 6)
+fastapi==0.115.8
+uvicorn[standard]==0.34.0
+
+# Testing & Quality (Dev)
+pytest==8.3.5
+respx==0.22.0
+ruff==0.9.9
+mypy==1.15.0
+
