@@ -9,8 +9,9 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from app.api.profile_browser_client import ProfileBrowserClient
 from app.api.schemas import CompanyListResponse, CompanyRecord
-from app.api.tpo_client import FetchOutcome, TPOClient
+from app.api.types import FetchOutcome
 from app.auth.session_manager import SessionManager
 from app.config.settings import get_settings
 
@@ -64,16 +65,15 @@ def _load_fixture(path: Path) -> dict[str, Any]:
     }
 
 
-async def _run_live(session_file: Path | None) -> tuple[int, dict[str, Any]]:
+async def _run_live(cdp_url: str | None) -> tuple[int, dict[str, Any]]:
     settings = get_settings()
-    target_session = session_file or settings.session_state_path
-    session_mgr = SessionManager(target_session)
-    if target_session.exists():
-        session_mgr.load()
+    if cdp_url:
+        settings = settings.model_copy(update={"browser_cdp_url": cdp_url})
 
-    async with TPOClient(settings) as client:
-        if session_mgr.has_credentials:
-            session_mgr.apply_to_client(client)
+    session_mgr = SessionManager(settings.browser_profile_dir, settings.browser_cdp_url)
+    session_mgr.load()
+
+    async with ProfileBrowserClient(settings) as client:
         result = await client.fetch_companies()
         session_mgr.record_fetch_result(result)
 
@@ -82,6 +82,7 @@ async def _run_live(session_file: Path | None) -> tuple[int, dict[str, Any]]:
             "outcome": result.outcome.value,
             "http_status": result.http_status,
             "error_detail": result.error_detail,
+            "security_alert": result.security_alert,
             "auth_state": session_mgr.metadata.state.value,
         }
 
@@ -101,13 +102,13 @@ def main(argv: list[str] | None = None) -> int:
         "--fixture",
         type=Path,
         default=None,
-        help="Optional local JSON fixture to validate instead of hitting the live API.",
+        help="Optional local JSON fixture to validate instead of hitting the live portal.",
     )
     parser.add_argument(
-        "--session-file",
-        type=Path,
+        "--cdp",
+        type=str,
         default=None,
-        help="Optional JSON file containing session state (never printed).",
+        help="Optional local Chrome CDP URL (127.0.0.1 / localhost only).",
     )
     args = parser.parse_args(argv)
 
@@ -120,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(summary, indent=2))
         return 0
 
-    exit_code, summary = asyncio.run(_run_live(args.session_file))
+    exit_code, summary = asyncio.run(_run_live(args.cdp))
     print(json.dumps(summary, indent=2))
     return exit_code
 

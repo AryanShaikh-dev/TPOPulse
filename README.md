@@ -3,7 +3,7 @@
 A production-grade, **strictly read-only** monitoring and Telegram notification service for the college Training & Placement Office (TPO) portal (`https://tpo.vierp.in/`).
 
 ## Features
-- **Read-only monitoring:** Polls `POST https://tpoapi.vierp.in/TPOCompanyScheduling/newscheduledscopanies` every 15 minutes (with ±10% jitter, 5-minute enforced floor, exponential backoff, and `Retry-After` support). **Never** calls any apply/submit endpoint.
+- **Read-only monitoring:** Polls `POST https://tpoapi.vierp.in/TPOCompanyScheduling/newschedulesdcopanies` every 15 minutes (with ±10% jitter, 5-minute enforced floor, exponential backoff, and `Retry-After` support) inside a persistent real-Chrome profile. **Never** calls any apply/submit endpoint.
 - **Idempotent baseline & change detection:** Imports initial companies atomically without spamming alerts; detects new companies by portal `id` (never dedupes by company name) and optionally notifies on significant updates (dates, package, placement type, eligibility, `isactive`).
 - **Crash-safe Telegram outbox:** Writes `notification_logs` in the same PostgreSQL transaction as company updates and marks `sent` only after Telegram confirms delivery.
 - **Manual MFA auth management:** Respects Google Authenticator TOTP MFA via a local headed Playwright login script (`scripts/login.py`), tracks session lifetime, pauses polling on expiry, and alerts you via Telegram.
@@ -15,7 +15,7 @@ app/
 ├── main.py                      # FastAPI app, /health, /admin/reload-session, lifespan
 ├── config/settings.py           # Typed Pydantic settings & interval floor
 ├── auth/session_manager.py      # Auth state machine & session metadata
-├── api/                         # TPOClient (HTTPX), Pydantic schemas, check CLI
+├── api/                         # ProfileBrowserClient, Pydantic schemas, check CLI
 ├── monitoring/                  # ChangeDetector, MonitorScheduler, HealthState
 ├── database/                    # SQLAlchemy 2.x models, connection, repository
 ├── notifications/               # HTML formatter, TelegramClient, OutboxProcessor
@@ -27,9 +27,9 @@ docs/                            # DECISIONS.md (ADRs), RUNBOOK.md
 ```
 
 ## Justified Dependencies
-- `httpx[http2,brotli]`: Async HTTP/2 client with gzip/br decoding for TPO & Telegram APIs.
+- `httpx`: Async HTTP client for the Telegram Bot API.
 - `pydantic` & `pydantic-settings`: Typed env config and tolerant (`extra="allow"`) API validation.
-- `playwright`: Used locally by `scripts/login.py` for manual Google Authenticator MFA login.
+- `playwright`: Drives one persistent real-Chrome profile (`ProfileBrowserClient`) for UI-driven polling and manual MFA login.
 - `sqlalchemy`, `psycopg[binary]`, `alembic`: PostgreSQL ORM, advisory locks, and schema migrations.
 - `fastapi` & `uvicorn[standard]`: Lightweight `/health` endpoint and async scheduler host.
 - `pytest`, `respx`, `ruff`, `mypy`: Automated testing, HTTPX mocking, linting, and strict typing.
@@ -70,11 +70,7 @@ docs/                            # DECISIONS.md (ADRs), RUNBOOK.md
    chmod 600 .env
    mkdir -p secrets && chmod 700 secrets
    ```
-3. **Transfer your `session_state.json` from your laptop:**
-   ```bash
-   scp ./secrets/session_state.json user@your-vps:/opt/tpo-monitor/secrets/session_state.json
-   ssh user@your-vps "chmod 600 /opt/tpo-monitor/secrets/session_state.json"
-   ```
+3. **Log in manually on the VPS via SSH-tunneled noVNC** (see [docs/RUNBOOK.md](docs/RUNBOOK.md) — never move a Chrome profile across machines).
 4. **Start PostgreSQL & the monitor:**
    ```bash
    docker-compose up -d --build

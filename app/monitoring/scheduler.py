@@ -5,11 +5,12 @@ import random
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, timedelta
+from typing import Protocol
 
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.api.tpo_client import FetchOutcome, TPOClient
+from app.api.types import FetchOutcome, FetchResult
 from app.auth.session_manager import SessionManager
 from app.config.settings import Settings
 from app.database.connection import db_session, postgres_advisory_lock
@@ -47,6 +48,12 @@ class CycleReport:
     error_category: str | None = None
 
 
+class TPOClientProtocol(Protocol):
+    """Protocol shared by `ProfileBrowserClient` and test doubles."""
+
+    async def fetch_companies(self) -> FetchResult: ...
+
+
 class MonitorScheduler:
     """Coordinates periodic TPO polling, change detection, and outbox delivery."""
 
@@ -56,7 +63,7 @@ class MonitorScheduler:
         settings: Settings,
         session_factory: sessionmaker[Session],
         session_manager: SessionManager,
-        tpo_client: TPOClient,
+        tpo_client: TPOClientProtocol,
         telegram_client: TelegramClient,
     ) -> None:
         self._settings = settings
@@ -147,7 +154,6 @@ class MonitorScheduler:
                     error_category="auth_required",
                 )
 
-            self._session_manager.apply_to_client(self._tpo_client)
             fetch_res = await self._tpo_client.fetch_companies()
             auth_state = self._session_manager.record_fetch_result(fetch_res)
 
@@ -316,7 +322,12 @@ class MonitorScheduler:
         """Run periodic poll cycles until stop_event is set."""
         logger.info("Monitor scheduler loop started.")
         while not stop_event.is_set():
-            await self.run_once()
+            try:
+                await self.run_once()
+            except Exception:
+                logger.exception("Unhandled error in monitor cycle")
+                self.health_state = HealthState.DEGRADED
+                self.last_error_category = "unexpected_error"
             delay = self.compute_next_delay_seconds()
             try:
                 await asyncio.wait_for(stop_event.wait(), timeout=delay)

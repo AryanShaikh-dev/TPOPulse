@@ -2,7 +2,7 @@
 
 Usage:
     python -m scripts.initialize_baseline [--fixture tests/fixtures/sample_companies.json]
-    python -m scripts.initialize_baseline [--session-file ./secrets/session_state.json]
+    python -m scripts.initialize_baseline [--cdp http://127.0.0.1:9222]
 """
 
 import argparse
@@ -11,9 +11,9 @@ import json
 import sys
 from pathlib import Path
 
+from app.api.profile_browser_client import ProfileBrowserClient
 from app.api.schemas import CompanyListResponse
-from app.api.tpo_client import FetchOutcome, TPOClient
-from app.auth.session_manager import SessionManager
+from app.api.types import FetchOutcome
 from app.config.settings import get_settings
 from app.database.connection import create_db_engine, create_session_factory, db_session
 from app.database.models import Base
@@ -21,17 +21,13 @@ from app.database.repository import MonitorRepository
 
 
 async def _fetch_live(
-    session_file: Path | None,
+    cdp_url: str | None,
 ) -> tuple[FetchOutcome, list[dict[str, object]], str | None]:
     settings = get_settings()
-    target = session_file or settings.session_state_path
-    mgr = SessionManager(target)
-    if target.exists():
-        mgr.load()
+    if cdp_url:
+        settings = settings.model_copy(update={"browser_cdp_url": cdp_url})
 
-    async with TPOClient(settings) as client:
-        if mgr.has_credentials:
-            mgr.apply_to_client(client)
+    async with ProfileBrowserClient(settings) as client:
         result = await client.fetch_companies()
         return result.outcome, result.raw_records, result.error_detail
 
@@ -39,7 +35,12 @@ async def _fetch_live(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Initialize TPO baseline in database.")
     parser.add_argument("--fixture", type=Path, default=None, help="Load companies from JSON file.")
-    parser.add_argument("--session-file", type=Path, default=None, help="Session state JSON path.")
+    parser.add_argument(
+        "--cdp",
+        type=str,
+        default=None,
+        help="Optional local Chrome CDP URL (127.0.0.1 / localhost only).",
+    )
     parser.add_argument(
         "--create-tables",
         action="store_true",
@@ -61,7 +62,7 @@ def main(argv: list[str] | None = None) -> int:
         ]
         records = validated.company_list
     else:
-        outcome, raw_records_obj, err = asyncio.run(_fetch_live(args.session_file))
+        outcome, raw_records_obj, err = asyncio.run(_fetch_live(args.cdp))
         if outcome != FetchOutcome.OK:
             print(json.dumps({"outcome": outcome.value, "error": err}, indent=2))
             return 1

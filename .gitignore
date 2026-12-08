@@ -21,9 +21,11 @@ session_state.json
 
 # Logs & local DB
 logs/
+backups/
 *.log
 *.db
 *.sqlite3
+*.sql.gz
 
 # IDE
 .vscode/

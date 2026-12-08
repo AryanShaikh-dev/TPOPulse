@@ -1,29 +1,19 @@
-"""Unit tests for Phase 1: Settings, Logger redaction, Schemas, TPOClient, and CLI check."""
+"""Unit tests for Settings, Logger redaction, Schemas, classify_api_response, and CLI check."""
 
-import asyncio
 import json
 from pathlib import Path
 
-import httpx
 import pytest
-import respx
 from pydantic import ValidationError
 
 from app.api.check import main as check_main
+from app.api.profile_browser_client import classify_api_response
 from app.api.schemas import CompanyListResponse
-from app.api.tpo_client import FetchOutcome, TPOClient
+from app.api.types import FetchOutcome
 from app.config.settings import Settings
 from app.utils.logger import redact_mapping, redact_string
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "sample_companies.json"
-
-
-def _fast_settings() -> Settings:
-    return Settings(
-        poll_interval_seconds=900,
-        http_max_retries=2,
-        http_backoff_base_seconds=0.001,
-    )
 
 
 def test_settings_enforces_poll_interval_floor() -> None:
@@ -36,6 +26,14 @@ def test_settings_enforces_poll_interval_floor() -> None:
         allow_fast_polling_override=True,
     )
     assert overridden.poll_interval_seconds == 120
+
+
+def test_settings_enforces_cdp_localhost_only() -> None:
+    with pytest.raises(ValidationError, match="127.0.0.1 or localhost"):
+        Settings(browser_cdp_url="http://192.168.1.50:9222")
+
+    local = Settings(browser_cdp_url="http://127.0.0.1:9222")
+    assert local.browser_cdp_url == "http://127.0.0.1:9222"
 
 
 def test_logger_redaction_strips_secrets() -> None:
@@ -67,134 +65,49 @@ def test_schema_accepts_extra_and_null_fields() -> None:
     assert parsed.company_list[1].minPackage is None
 
 
-def test_tpo_client_ok_and_empty_body() -> None:
-    payload = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
-
-    async def _run() -> None:
-        with respx.mock(base_url="https://tpoapi.vierp.in") as mock:
-            route = mock.post("/TPOCompanyScheduling/newscheduledscopanies").mock(
-                return_value=httpx.Response(200, json=payload)
-            )
-            async with TPOClient(_fast_settings()) as client:
-                result = await client.fetch_companies()
-
-            assert route.called
-            assert route.calls[0].request.content == b""
-            assert result.outcome == FetchOutcome.OK
-            assert len(result.companies) == 2
-            assert result.companies[0].id == 6072
-
-    asyncio.run(_run())
+def test_classify_api_response_ok() -> None:
+    raw = FIXTURE_PATH.read_text(encoding="utf-8")
+    res = classify_api_response(200, raw)
+    assert res.outcome == FetchOutcome.OK
+    assert len(res.companies) == 2
+    assert res.companies[0].id == 6072
 
 
-@pytest.mark.parametrize("status_code", [401, 403, 302])
-def test_tpo_client_auth_required_does_not_retry(status_code: int) -> None:
-    async def _run() -> None:
-        with respx.mock(base_url="https://tpoapi.vierp.in") as mock:
-            route = mock.post("/TPOCompanyScheduling/newscheduledscopanies").mock(
-                return_value=httpx.Response(status_code)
-            )
-            async with TPOClient(_fast_settings()) as client:
-                result = await client.fetch_companies()
-
-            assert route.call_count == 1
-            assert result.outcome == FetchOutcome.AUTH_REQUIRED
-            assert result.http_status == status_code
-
-    asyncio.run(_run())
+@pytest.mark.parametrize("status_code", [401, 403])
+def test_classify_api_response_http_auth_required(status_code: int) -> None:
+    res = classify_api_response(status_code, "")
+    assert res.outcome == FetchOutcome.AUTH_REQUIRED
+    assert res.http_status == status_code
 
 
-def test_tpo_client_html_200_is_auth_required() -> None:
-    async def _run() -> None:
-        with respx.mock(base_url="https://tpoapi.vierp.in") as mock:
-            mock.post("/TPOCompanyScheduling/newscheduledscopanies").mock(
-                return_value=httpx.Response(
-                    200,
-                    text="<!DOCTYPE html><html><body>Login</body></html>",
-                    headers={"content-type": "text/html; charset=utf-8"},
-                )
-            )
-            async with TPOClient(_fast_settings()) as client:
-                result = await client.fetch_companies()
+def test_classify_api_response_security_alert_and_api_401() -> None:
+    res_sec = classify_api_response(
+        404,
+        json.dumps(
+            {
+                "msg": "401",
+                "error": "Unauthorized: SECURITY ALERT: Session Hijacking Attempt Blocked!",
+            }
+        ),
+    )
+    assert res_sec.outcome == FetchOutcome.AUTH_REQUIRED
+    assert res_sec.security_alert is True
 
-            assert result.outcome == FetchOutcome.AUTH_REQUIRED
-
-    asyncio.run(_run())
-
-
-def test_tpo_client_non_200_api_status_is_auth_required() -> None:
-    async def _run() -> None:
-        with respx.mock(base_url="https://tpoapi.vierp.in") as mock:
-            mock.post("/TPOCompanyScheduling/newscheduledscopanies").mock(
-                return_value=httpx.Response(200, json={"status": "401", "company_list": []})
-            )
-            async with TPOClient(_fast_settings()) as client:
-                result = await client.fetch_companies()
-
-            assert result.outcome == FetchOutcome.AUTH_REQUIRED
-
-    asyncio.run(_run())
+    res_api = classify_api_response(
+        200, json.dumps({"status": "401", "company_list": []})
+    )
+    assert res_api.outcome == FetchOutcome.AUTH_REQUIRED
+    assert res_api.security_alert is False
 
 
-def test_tpo_client_invalid_json_and_missing_fields() -> None:
-    async def _run() -> None:
-        with respx.mock(base_url="https://tpoapi.vierp.in") as mock:
-            mock.post("/TPOCompanyScheduling/newscheduledscopanies").mock(
-                return_value=httpx.Response(
-                    200,
-                    text="{not valid json",
-                    headers={"content-type": "application/json"},
-                )
-            )
-            async with TPOClient(_fast_settings()) as client:
-                result = await client.fetch_companies()
-            assert result.outcome == FetchOutcome.INVALID_RESPONSE
-
-        with respx.mock(base_url="https://tpoapi.vierp.in") as mock:
-            mock.post("/TPOCompanyScheduling/newscheduledscopanies").mock(
-                return_value=httpx.Response(200, json={"status": "200"})
-            )
-            async with TPOClient(_fast_settings()) as client:
-                result = await client.fetch_companies()
-            assert result.outcome == FetchOutcome.INVALID_RESPONSE
-
-    asyncio.run(_run())
-
-
-def test_tpo_client_retries_5xx_and_rate_limit() -> None:
-    payload = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
-
-    async def _run() -> None:
-        with respx.mock(base_url="https://tpoapi.vierp.in") as mock:
-            route = mock.post("/TPOCompanyScheduling/newscheduledscopanies").mock(
-                side_effect=[
-                    httpx.Response(503, headers={"Retry-After": "0.001"}),
-                    httpx.Response(429, headers={"Retry-After": "0.001"}),
-                    httpx.Response(200, json=payload),
-                ]
-            )
-            async with TPOClient(_fast_settings()) as client:
-                result = await client.fetch_companies()
-
-            assert route.call_count == 3
-            assert result.outcome == FetchOutcome.OK
-
-    asyncio.run(_run())
-
-
-def test_tpo_client_network_error_exhausts_retries() -> None:
-    async def _run() -> None:
-        with respx.mock(base_url="https://tpoapi.vierp.in") as mock:
-            route = mock.post("/TPOCompanyScheduling/newscheduledscopanies").mock(
-                side_effect=httpx.ConnectTimeout("timed out")
-            )
-            async with TPOClient(_fast_settings()) as client:
-                result = await client.fetch_companies()
-
-            assert route.call_count == 3  # 1 initial + 2 retries
-            assert result.outcome == FetchOutcome.NETWORK_ERROR
-
-    asyncio.run(_run())
+def test_classify_api_response_rate_limit_server_and_invalid() -> None:
+    assert classify_api_response(429, "").outcome == FetchOutcome.RATE_LIMITED
+    assert classify_api_response(503, "").outcome == FetchOutcome.SERVER_ERROR
+    assert classify_api_response(200, "{not json").outcome == FetchOutcome.INVALID_RESPONSE
+    assert (
+        classify_api_response(200, json.dumps({"status": "200"})).outcome
+        == FetchOutcome.INVALID_RESPONSE
+    )
 
 
 def test_cli_check_fixture_mode(capsys: pytest.CaptureFixture[str]) -> None:
@@ -204,4 +117,3 @@ def test_cli_check_fixture_mode(capsys: pytest.CaptureFixture[str]) -> None:
     assert out["outcome"] == "OK"
     assert out["total_records"] == 2
     assert out["unique_ids"] == 2
-

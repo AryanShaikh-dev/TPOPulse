@@ -1,128 +1,117 @@
-"""Interactive manual-MFA login script using headed Playwright.
+"""Interactive manual-MFA login script for the persistent real-Chrome profile.
 
 Usage:
-    python -m scripts.login [--output ./secrets/session_state.json] [--no-verify]
+    python -m scripts.login [--profile-dir ./secrets/chrome_profile] [--no-verify]
+    python -m scripts.login --cdp http://127.0.0.1:9222
 
-Never automates credentials or TOTP OTPs. Saves Playwright storage_state plus
-allowlisted request headers captured during your manual navigation, with
-restricted file permissions (0600 on POSIX).
+Never automates credentials or TOTP OTPs, never exports or replays cookies/tokens,
+and never moves the browser profile across machines.
 """
 
 import argparse
 import asyncio
-import json
 import sys
 from pathlib import Path
-from typing import Any
 
-from playwright.sync_api import Request, sync_playwright
+from playwright.sync_api import sync_playwright
 
-from app.api.tpo_client import FetchOutcome, TPOClient
-from app.auth.session_manager import SessionManager, restrict_file_permissions
+from app.api.profile_browser_client import ProfileBrowserClient
+from app.api.types import FetchOutcome
+from app.auth.session_manager import SessionManager, restrict_directory_permissions
 from app.config.settings import get_settings
 
-_CAPTURE_HEADERS = frozenset(
-    {
-        "eps-purpose",
-        "eps-tenant",
-        "eps-uid",
-        "router-path",
-        "x-device-signature",
-        "x-request-timestamp",
-        "authorization",
-    }
-)
 
-
-async def _verify_session_without_browser(
-    session_path: Path,
+async def _verify_profile(
+    profile_dir: Path, cdp_url: str | None
 ) -> tuple[FetchOutcome, int, str | None]:
     settings = get_settings()
-    mgr = SessionManager(session_path)
-    if not mgr.load():
-        return FetchOutcome.INVALID_RESPONSE, 0, mgr.metadata.last_error
+    settings = settings.model_copy(
+        update={
+            "browser_profile_dir": profile_dir,
+            "browser_cdp_url": cdp_url,
+        }
+    )
+    mgr = SessionManager(profile_dir, cdp_url)
+    mgr.load()
 
-    async with TPOClient(settings) as client:
-        mgr.apply_to_client(client)
+    async with ProfileBrowserClient(settings) as client:
         result = await client.fetch_companies()
         mgr.record_fetch_result(result)
 
     return result.outcome, len(result.companies), result.error_detail
 
 
-def run_manual_login(output_path: Path, verify: bool = True) -> int:
+def run_manual_login(
+    profile_dir: Path,
+    *,
+    verify: bool = True,
+    cdp_url: str | None = None,
+) -> int:
     settings = get_settings()
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    captured_headers: dict[str, str] = {}
+    profile_dir.mkdir(parents=True, exist_ok=True)
+    restrict_directory_permissions(profile_dir)
 
-    print(f"Opening headed browser for {settings.tpo_frontend_url} ...")
-    print("1. Log in with your student credentials and Google Authenticator (TOTP) MFA.")
-    print("2. Navigate to the Companies / Placement Scheduling page so the API call fires.")
-    print("3. Return here and press ENTER to save your session state.")
+    if not cdp_url:
+        print(f"Opening persistent real Chrome profile at {profile_dir} ...")
+        print(f"1. Log in to {settings.tpo_frontend_url} with Google Authenticator MFA.")
+        print("2. Wait until you land on /home (or open Companies Dashboard once).")
+        print("3. Close the Chrome window (or press ENTER here) when done.")
 
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=False)
-        context = browser.new_context()
-        page = context.new_page()
-
-        def _on_request(req: Request) -> None:
-            if settings.tpo_companies_endpoint in req.url:
-                for k, v in req.headers.items():
-                    if k.lower() in _CAPTURE_HEADERS:
-                        captured_headers[k.lower()] = v
-
-        page.on("request", _on_request)
-        page.goto(settings.tpo_frontend_url, wait_until="domcontentloaded")
-
-        input("\nPress ENTER after you have logged in and opened the Companies page... ")
-
-        storage_state: dict[str, Any] = dict(context.storage_state())
-        if captured_headers:
-            storage_state["captured_headers"] = captured_headers
-
-        output_path.write_text(json.dumps(storage_state, indent=2), encoding="utf-8")
-        restrict_file_permissions(output_path)
-        browser.close()
-
-    print(
-        f"Saved session state to {output_path} "
-        f"(cookies={len(storage_state.get('cookies', []))}, "
-        f"captured_header_names={sorted(captured_headers.keys())})."
-    )
+        with sync_playwright() as p:
+            context = p.chromium.launch_persistent_context(
+                str(profile_dir),
+                channel="chrome",
+                headless=False,
+            )
+            page = context.pages[0] if context.pages else context.new_page()
+            page.goto(settings.tpo_frontend_url, wait_until="commit", timeout=90000)
+            input("\nPress ENTER after you are logged in on /home... ")
+            context.close()
+    else:
+        print(f"Using existing local Chrome via CDP ({cdp_url}).")
+        input("Ensure you are logged in on /home, then press ENTER to verify... ")
 
     if not verify:
         return 0
 
-    print("Verifying session replay with TPOClient (no browser)...")
-    outcome, count, err = asyncio.run(_verify_session_without_browser(output_path))
+    print("Verifying persistent profile via ProfileBrowserClient...")
+    outcome, count, err = asyncio.run(_verify_profile(profile_dir, cdp_url))
     if outcome == FetchOutcome.OK:
-        print(f"SUCCESS: TPOClient verified session without a browser ({count} companies).")
+        print(f"SUCCESS: Verified persistent profile ({count} companies).")
         return 0
 
     print(f"WARNING: Verification returned {outcome.value}: {err}")
-    print(
-        "If this is AUTH_REQUIRED despite logging in, the endpoint may require "
-        "per-request dynamic JS signing (x-device-signature / x-request-timestamp)."
-    )
     return 1
 
 
 def main(argv: list[str] | None = None) -> int:
     settings = get_settings()
-    parser = argparse.ArgumentParser(description="Manual MFA login for TPO Monitor.")
+    parser = argparse.ArgumentParser(
+        description="Manual MFA login into the persistent real-Chrome profile."
+    )
     parser.add_argument(
-        "--output",
+        "--profile-dir",
         type=Path,
-        default=settings.session_state_path,
-        help="Path to write session_state.json",
+        default=settings.browser_profile_dir,
+        help="Persistent Chrome user-data-dir path.",
     )
     parser.add_argument(
         "--no-verify",
         action="store_true",
-        help="Skip immediate HTTPX verification after saving session state.",
+        help="Skip immediate ProfileBrowserClient verification after login.",
+    )
+    parser.add_argument(
+        "--cdp",
+        type=str,
+        default=None,
+        help="Optional local Chrome CDP URL (127.0.0.1 / localhost only).",
     )
     args = parser.parse_args(argv)
-    return run_manual_login(args.output, verify=not args.no_verify)
+    return run_manual_login(
+        args.profile_dir,
+        verify=not args.no_verify,
+        cdp_url=args.cdp,
+    )
 
 
 if __name__ == "__main__":

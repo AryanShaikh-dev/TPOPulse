@@ -16,7 +16,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 256M
+          memory: 768M
     logging:
       driver: "json-file"
       options:
@@ -33,11 +33,11 @@ services:
       - .env
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-tpo}:${POSTGRES_PASSWORD:-changeme}@postgres:5432/${POSTGRES_DB:-tpo_monitor}
-      SESSION_STATE_PATH: /app/secrets/session_state.json
+      BROWSER_PROFILE_DIR: /app/secrets/chrome_profile
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
-      - ./secrets:/app/secrets:ro
+      - ./secrets:/app/secrets
     healthcheck:
       test:
         [
@@ -53,7 +53,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 256M
+          memory: 1536M
     logging:
       driver: "json-file"
       options:

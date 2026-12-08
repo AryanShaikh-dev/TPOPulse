@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlparse
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -20,7 +21,11 @@ class Settings(BaseSettings):
     # Target API
     tpo_base_url: str = "https://tpoapi.vierp.in"
     tpo_frontend_url: str = "https://tpo.vierp.in"
-    tpo_companies_endpoint: str = "/TPOCompanyScheduling/newscheduledscopanies"
+    tpo_companies_endpoint: str = "/TPOCompanyScheduling/newschedulesdcopanies"
+
+    # Persistent Browser Profile (Rules 1-3: no HTTPX/storage_state replay)
+    browser_profile_dir: Path = Path("./secrets/chrome_profile")
+    browser_cdp_url: str | None = None
 
     # Polling & HTTP Client
     poll_interval_seconds: int = Field(default=900, ge=1)
@@ -34,8 +39,8 @@ class Settings(BaseSettings):
     http_max_retries: int = Field(default=3, ge=0, le=10)
     http_backoff_base_seconds: float = Field(default=2.0, gt=0)
 
-    # Session state file path (Phase 2+)
-    session_state_path: Path = Path("./secrets/session_state.json")
+    # Profile metadata check (no replay)
+    session_state_path: Path = Path("./secrets/chrome_profile")
 
     # Database (Phase 3+)
     database_url: str = "postgresql+psycopg://tpo:tpo@localhost:5432/tpo_monitor"
@@ -73,6 +78,17 @@ class Settings(BaseSettings):
                 f"min_poll_interval_seconds ({self.min_poll_interval_seconds}) "
                 "unless allow_fast_polling_override=true."
             )
+        return self
+
+    @model_validator(mode="after")
+    def validate_cdp_localhost_only(self) -> "Settings":
+        """Ensure CDP URL, if configured, binds only to localhost/127.0.0.1."""
+        if self.browser_cdp_url:
+            host = (urlparse(self.browser_cdp_url).hostname or "").lower()
+            if host not in ("127.0.0.1", "localhost"):
+                raise ValueError(
+                    f"browser_cdp_url host '{host}' is not allowed; must be 127.0.0.1 or localhost."
+                )
         return self
 
 

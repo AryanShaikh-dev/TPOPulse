@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import FastAPI, Header, HTTPException, status
 from fastapi.responses import JSONResponse
 
-from app.api.tpo_client import TPOClient
+from app.api.profile_browser_client import ProfileBrowserClient
 from app.auth.session_manager import SessionManager
 from app.config.settings import Settings, get_settings
 from app.database.connection import create_db_engine, create_session_factory
@@ -32,14 +32,13 @@ def create_app(
 
     engine = create_db_engine(cfg.database_url)
     session_factory = create_session_factory(engine)
-    session_manager = SessionManager(cfg.session_state_path)
-    if cfg.session_state_path.exists():
-        session_manager.load()
+    session_manager = SessionManager(cfg.browser_profile_dir, cfg.browser_cdp_url)
+    session_manager.load()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         stop_event = asyncio.Event()
-        async with TPOClient(cfg) as tpo_client, TelegramClient(cfg) as tg_client:
+        async with ProfileBrowserClient(cfg) as tpo_client, TelegramClient(cfg) as tg_client:
             scheduler = MonitorScheduler(
                 settings=cfg,
                 session_factory=session_factory,
