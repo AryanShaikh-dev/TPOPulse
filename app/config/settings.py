@@ -74,7 +74,7 @@ class Settings(BaseSettings):
 
     # Cost Guard (Estimates)
     azure_vm_sku: str = "Standard_B2als_v2"
-    azure_region: str = "southcentralindia"
+    azure_region: str = "indiasouthcentral"
     hourly_price_usd: float = Field(default=0.0156, gt=0.0)
     disk_ip_usd_per_month: float = Field(default=6.0, ge=0.0)
     credit_total_usd: float = Field(default=100.0, gt=0.0)

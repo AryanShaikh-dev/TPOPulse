@@ -107,7 +107,7 @@ systemctl list-timers --all | grep tpo-
 
 ```dotenv
 AZURE_VM_SKU=Standard_B2als_v2
-AZURE_REGION=southcentralindia
+AZURE_REGION=indiasouthcentral
 HOURLY_PRICE_USD=0.0156
 DISK_IP_USD_PER_MONTH=6.0
 CREDIT_TOTAL_USD=100.0
@@ -135,3 +135,4 @@ Compute billing **only** stops when the VM is **Stopped (deallocated)** (an OS-l
 - [ ] Azure Portal → **`tpo-monitor-vm` → Overview → Status** reads **`Stopped (deallocated)`** (not `Stopped`).
 - [ ] Or via CLI: `az vm get-instance-view -g <RG> -n tpo-monitor-vm --query "instanceView.statuses[?starts_with(code,'PowerState/')].displayStatus" -o tsv` outputs **`VM deallocated`**.
 - [ ] After 07:00 IST start, Telegram receives `"VM started. Send /login to authenticate."` and `/cost` shows updated uptime hours.
+
