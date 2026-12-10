@@ -54,7 +54,11 @@ def create_app(
         try:
             with db_session(session_factory) as db:
                 repo = MonitorRepository(db)
-                repo.sync_auth_state(state=AuthState.AUTH_REQUIRED.value)
+                repo.sync_auth_state(
+                    state=AuthState.AUTH_REQUIRED.value,
+                    login_at=None,
+                    expires_at=None,
+                )
                 db.add(
                     NotificationLog(
                         company_id=None,
