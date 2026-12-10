@@ -1,0 +1,15 @@
+{
+  "Name": "TPO-Pulse VM Starter",
+  "IsCustom": true,
+  "Description": "Least-privilege role to read and start a single Azure VM.",
+  "Actions": [
+    "Microsoft.Compute/virtualMachines/read",
+    "Microsoft.Compute/virtualMachines/start/action"
+  ],
+  "NotActions": [],
+  "DataActions": [],
+  "NotDataActions": [],
+  "AssignableScopes": [
+    "/subscriptions/<SUBSCRIPTION_ID>/resourceGroups/<RESOURCE_GROUP>/providers/Microsoft.Compute/virtualMachines/<VM_NAME>"
+  ]
+}
