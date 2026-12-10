@@ -2,6 +2,16 @@ services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    command:
+      [
+        "postgres",
+        "-c",
+        "shared_buffers=64MB",
+        "-c",
+        "max_connections=20",
+        "-c",
+        "work_mem=4MB",
+      ]
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-tpo}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
@@ -16,7 +26,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 768M
+          memory: 256M
     logging:
       driver: "json-file"
       options:
@@ -26,6 +36,7 @@ services:
   app:
     build: .
     restart: unless-stopped
+    shm_size: "256mb"
     depends_on:
       postgres:
         condition: service_healthy
@@ -34,10 +45,16 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-tpo}:${POSTGRES_PASSWORD:-changeme}@postgres:5432/${POSTGRES_DB:-tpo_monitor}
       BROWSER_PROFILE_DIR: /app/secrets/chrome_profile
+      SECRETS_DIR: /run/secrets
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
       - ./secrets:/app/secrets
+    secrets:
+      - tpo_user
+      - tpo_pass
+      - dashboard_password_hash
+      - admin_key
     healthcheck:
       test:
         [
@@ -53,12 +70,22 @@ services:
     deploy:
       resources:
         limits:
-          memory: 1536M
+          memory: 768M
     logging:
       driver: "json-file"
       options:
         max-size: "10m"
         max-file: "3"
+
+secrets:
+  tpo_user:
+    file: ./secrets/tpo_user
+  tpo_pass:
+    file: ./secrets/tpo_pass
+  dashboard_password_hash:
+    file: ./secrets/dashboard_password_hash
+  admin_key:
+    file: ./secrets/admin_key
 
 volumes:
   pgdata:

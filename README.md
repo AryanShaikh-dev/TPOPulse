@@ -79,3 +79,7 @@ docs/                            # DECISIONS.md (ADRs), RUNBOOK.md
    ```
 5. **Database backups & verification:** See [docs/RUNBOOK.md](docs/RUNBOOK.md) for `pg_dump` cron setup, session rotation, and reboot verification.
 
+
+### Command to run VM SSH in windows
+
+ssh -i "D:\Programming\TPO-Pulse\tpo-monitor-vm_key.pem" aryanshaikh@172.198.139.236

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}TPO-Pulse{% endblock %}</title>
+  <script src="/static/htmx.min.js"></script>
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --text:#f1f5f9; --muted:#94a3b8; --accent:#3b82f6; --ok:#22c55e; --warn:#f59e0b; --err:#ef4444; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
+    nav { background:var(--card); padding:0.75rem 1rem; display:flex; flex-wrap:wrap; gap:1rem; align-items:center; border-bottom:1px solid #334155; }
+    nav a { color:var(--text); text-decoration:none; font-weight:500; }
+    nav a:hover { color:var(--accent); }
+    .container { max-width:960px; margin:1.25rem auto; padding:0 1rem; }
+    .card { background:var(--card); border:1px solid #334155; border-radius:10px; padding:1rem; margin-bottom:1rem; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:0.75rem; }
+    .badge { display:inline-block; padding:0.2rem 0.6rem; border-radius:999px; font-size:0.8rem; font-weight:600; }
+    .badge-ok { background:#14532d; color:#86efac; }
+    .badge-warn { background:#78350f; color:#fde68a; }
+    .badge-err { background:#7f1d1d; color:#fecaca; }
+    button, .btn { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:0.55rem 0.9rem; font-size:0.95rem; cursor:pointer; text-decoration:none; display:inline-block; }
+    button.secondary { background:#475569; }
+    button.danger { background:#b91c1c; }
+    input[type=password], input[type=text] { width:100%; padding:0.55rem 0.7rem; border-radius:8px; border:1px solid #475569; background:#0f172a; color:var(--text); font-size:1rem; }
+    table { width:100%; border-collapse:collapse; font-size:0.9rem; }
+    th, td { text-align:left; padding:0.55rem 0.5rem; border-bottom:1px solid #334155; vertical-align:top; }
+    th { color:var(--muted); font-weight:600; }
+    .muted { color:var(--muted); font-size:0.85rem; }
+    .row { display:flex; flex-wrap:wrap; gap:0.6rem; align-items:center; }
+  </style>
+</head>
+<body>
+  {% if show_nav is not defined or show_nav %}
+  <nav>
+    <strong>TPO-Pulse</strong>
+    <a href="/">Dashboard</a>
+    <a href="/logs">Logs</a>
+    <a href="/alerts">Alerts</a>
+    <a href="/companies">Companies</a>
+    <form method="post" action="/logout" style="margin-left:auto;">
+      <button type="submit" class="secondary">Logout</button>
+    </form>
+  </nav>
+  {% endif %}
+  <div class="container">
+    {% block content %}{% endblock %}
+  </div>
+</body>
+</html>
+

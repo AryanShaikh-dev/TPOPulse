@@ -11,9 +11,11 @@ sqlalchemy==2.0.38
 psycopg[binary]==3.2.5
 alembic==1.14.1
 
-# Web & Health Endpoint (Phase 6)
+# Web & Health Endpoint (Phase 6 + Milestone 6)
 fastapi==0.115.8
 uvicorn[standard]==0.34.0
+jinja2==3.1.5
+python-multipart==0.0.20
 
 # Testing & Quality (Dev)
 pytest==8.3.5

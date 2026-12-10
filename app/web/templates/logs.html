@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Poll Logs — TPO-Pulse{% endblock %}
+{% block content %}
+<div class="card">
+  <h3 style="margin-top:0;">Recent Monitoring Logs</h3>
+  <table>
+    <thead><tr><th>Time (IST)</th><th>Trigger</th><th>Outcome</th><th>Companies</th><th>New / Upd</th><th>Duration</th><th>Error</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td>{{ r.started_ist }}</td>
+        <td>{{ r.trigger }}</td>
+        <td>{{ r.outcome }}</td>
+        <td>{{ r.companies_received }}</td>
+        <td>{{ r.new_count }} / {{ r.updated_count }}</td>
+        <td>{{ r.duration_ms }} ms</td>
+        <td class="muted">{{ r.error_summary or '' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
+

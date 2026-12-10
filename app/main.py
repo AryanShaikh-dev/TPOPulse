@@ -2,21 +2,29 @@
 
 import asyncio
 import contextlib
+import hmac
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException, status
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
+from app.api.browser_actor import BrowserActor
 from app.api.profile_browser_client import ProfileBrowserClient
+from app.auth.login_coordinator import LoginCoordinator
 from app.auth.session_manager import SessionManager
+from app.config.secrets import read_secret_file
 from app.config.settings import Settings, get_settings
 from app.database.connection import create_db_engine, create_session_factory
 from app.monitoring.health import HealthState, build_health_payload
 from app.monitoring.scheduler import MonitorScheduler
+from app.notifications.bot_controller import TelegramBotController
 from app.notifications.telegram import TelegramClient
 from app.utils.logger import configure_logging, get_logger
+from app.web.routes import router as web_router
 
 logger = get_logger(__name__)
 
@@ -39,30 +47,56 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         stop_event = asyncio.Event()
         async with ProfileBrowserClient(cfg) as tpo_client, TelegramClient(cfg) as tg_client:
+            browser_actor = BrowserActor(tpo_client)
             scheduler = MonitorScheduler(
                 settings=cfg,
                 session_factory=session_factory,
                 session_manager=session_manager,
-                tpo_client=tpo_client,
+                browser_actor=browser_actor,
                 telegram_client=tg_client,
             )
+            login_coordinator = LoginCoordinator(
+                settings=cfg,
+                browser_actor=browser_actor,
+                session_manager=session_manager,
+                session_factory=session_factory,
+                trigger_poll_fn=lambda: scheduler.run_once(trigger="manual"),
+            )
+            bot_controller = TelegramBotController(
+                settings=cfg,
+                telegram_client=tg_client,
+                scheduler=scheduler,
+                session_manager=session_manager,
+                login_coordinator=login_coordinator,
+            )
+            app.state.browser_actor = browser_actor
             app.state.scheduler = scheduler
+            app.state.login_coordinator = login_coordinator
+            app.state.bot_controller = bot_controller
             app.state.session_manager = session_manager
             app.state.session_factory = session_factory
 
-            task: asyncio.Task[None] | None = None
+            tasks: list[asyncio.Task[None]] = []
             if enable_scheduler:
-                task = asyncio.create_task(scheduler.run_forever(stop_event))
+                tasks.append(asyncio.create_task(scheduler.run_forever(stop_event)))
+                tasks.append(asyncio.create_task(bot_controller.run_forever(stop_event)))
             try:
                 yield
             finally:
                 stop_event.set()
-                if task is not None:
-                    task.cancel()
+                for t in tasks:
+                    t.cancel()
                     with contextlib.suppress(asyncio.CancelledError):
-                        await task
+                        await t
 
     app = FastAPI(title="TPO Placement Monitor", version="0.1.0", lifespan=lifespan)
+    app.state.settings = cfg
+    app.mount(
+        "/static",
+        StaticFiles(directory=str(Path(__file__).parent / "web" / "static")),
+        name="static",
+    )
+    app.include_router(web_router)
 
     @app.get("/health")
     def health_endpoint() -> JSONResponse:
@@ -83,12 +117,16 @@ def create_app(
 
     @app.post("/admin/reload-session")
     def reload_session(x_admin_key: str | None = Header(default=None)) -> dict[str, Any]:
-        if not cfg.admin_api_key:
+        expected_key = cfg.admin_api_key
+        if not expected_key:
+            with contextlib.suppress(OSError, ValueError):
+                expected_key = read_secret_file(cfg.secrets_dir, "admin_key")
+        if not expected_key:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Admin API key is not configured.",
             )
-        if x_admin_key != cfg.admin_api_key:
+        if not x_admin_key or not hmac.compare_digest(x_admin_key, expected_key):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid admin API key.",

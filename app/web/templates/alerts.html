@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Alerts — TPO-Pulse{% endblock %}
+{% block content %}
+<div class="card">
+  <h3 style="margin-top:0;">Recent Telegram Alerts</h3>
+  <table>
+    <thead><tr><th>Created (IST)</th><th>Type</th><th>Status</th><th>Attempts</th><th>Sent (IST)</th><th>Error</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td>{{ r.created_ist }}</td>
+        <td>{{ r.event_type }}</td>
+        <td>{{ r.status }}</td>
+        <td>{{ r.attempts }}</td>
+        <td>{{ r.sent_ist or '-' }}</td>
+        <td class="muted">{{ r.last_error or '' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
+

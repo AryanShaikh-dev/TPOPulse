@@ -144,6 +144,7 @@ def test_advisory_lock_helper_and_monitoring_log() -> None:
         now = utcnow()
         log = repo.record_monitoring_log(
             correlation_id="corr-1",
+            trigger="manual",
             started_at=now,
             finished_at=now,
             outcome="success",
@@ -151,6 +152,15 @@ def test_advisory_lock_helper_and_monitoring_log() -> None:
             companies_received=2,
         )
         assert log.id is not None
+        assert log.trigger == "manual"
+
+        auth_row = repo.sync_auth_state(
+            state="AUTHENTICATED",
+            login_at=now,
+            expires_at=now,
+        )
+        assert auth_row.state == "AUTHENTICATED"
+        assert auth_row.id == 1
 
 
 def test_initialize_baseline_script_with_sqlite(

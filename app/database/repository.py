@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.api.schemas import CompanyRecord
 from app.database.models import (
+    AuthStateRecord,
     Company,
     MonitoringLog,
     MonitorState,
@@ -184,10 +185,34 @@ class MonitorRepository:
             baseline_completed_at=now,
         )
 
+    def get_or_create_auth_state(self) -> AuthStateRecord:
+        record = self._session.get(AuthStateRecord, 1)
+        if record is None:
+            record = AuthStateRecord(id=1, state="AUTH_REQUIRED", updated_at=utcnow())
+            self._session.add(record)
+            self._session.flush()
+        return record
+
+    def sync_auth_state(
+        self,
+        *,
+        state: str,
+        login_at: datetime | None,
+        expires_at: datetime | None,
+    ) -> AuthStateRecord:
+        record = self.get_or_create_auth_state()
+        record.state = state
+        record.login_at = login_at
+        record.expires_at = expires_at
+        record.updated_at = utcnow()
+        self._session.flush()
+        return record
+
     def record_monitoring_log(
         self,
         *,
         correlation_id: str | None,
+        trigger: str = "scheduled",
         started_at: datetime,
         finished_at: datetime,
         outcome: str,
@@ -200,6 +225,7 @@ class MonitorRepository:
         duration_ms = max(0, int((finished_at - started_at).total_seconds() * 1000))
         entry = MonitoringLog(
             correlation_id=correlation_id,
+            trigger=trigger,
             started_at=started_at,
             finished_at=finished_at,
             outcome=outcome,

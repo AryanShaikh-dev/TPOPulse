@@ -4,14 +4,16 @@ import asyncio
 import random
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, time, timedelta
 from typing import Protocol
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.api.browser_actor import BrowserActor, BrowserClientProtocol
 from app.api.types import FetchOutcome, FetchResult
-from app.auth.session_manager import SessionManager
+from app.auth.session_manager import AuthState, SessionManager
 from app.config.settings import Settings
 from app.database.connection import db_session, postgres_advisory_lock
 from app.database.models import utcnow
@@ -34,6 +36,24 @@ _OUTCOME_TO_LOG_STR = {
 }
 
 
+def _parse_hhmm(value: str) -> time:
+    parts = value.strip().split(":")
+    return time(hour=int(parts[0]), minute=int(parts[1]))
+
+
+def is_quiet_hours(settings: Settings, now: datetime | None = None) -> bool:
+    """Return True if `now` falls within configured quiet hours (e.g. 23:00-07:00 IST)."""
+    if not settings.quiet_hours_enabled:
+        return False
+    tz = ZoneInfo(settings.quiet_hours_timezone)
+    local_time = (now or datetime.now(UTC)).astimezone(tz).time().replace(tzinfo=None)
+    start = _parse_hhmm(settings.quiet_hours_start)
+    end = _parse_hhmm(settings.quiet_hours_end)
+    if start <= end:
+        return start <= local_time < end
+    return local_time >= start or local_time < end
+
+
 @dataclass(slots=True)
 class CycleReport:
     """Result of a single scheduler cycle."""
@@ -53,6 +73,8 @@ class TPOClientProtocol(Protocol):
 
     async def fetch_companies(self) -> FetchResult: ...
 
+    async def check_auth(self) -> FetchResult: ...
+
 
 class MonitorScheduler:
     """Coordinates periodic TPO polling, change detection, and outbox delivery."""
@@ -63,13 +85,19 @@ class MonitorScheduler:
         settings: Settings,
         session_factory: sessionmaker[Session],
         session_manager: SessionManager,
-        tpo_client: TPOClientProtocol,
+        tpo_client: BrowserClientProtocol | None = None,
+        browser_actor: BrowserActor | None = None,
         telegram_client: TelegramClient,
     ) -> None:
         self._settings = settings
         self._session_factory = session_factory
         self._session_manager = session_manager
-        self._tpo_client = tpo_client
+        if browser_actor is not None:
+            self._browser_actor = browser_actor
+        elif tpo_client is not None:
+            self._browser_actor = BrowserActor(tpo_client)
+        else:
+            raise ValueError("Either browser_actor or tpo_client must be provided.")
         self._telegram_client = telegram_client
         self._outbox = OutboxProcessor(settings)
 
@@ -77,6 +105,17 @@ class MonitorScheduler:
         self.last_error_category: str | None = None
         self.consecutive_failures: int = 0
         self._last_retry_after: float | None = None
+        self.manual_paused: bool = False
+        self.next_poll_at: datetime | None = None
+
+    def pause(self) -> None:
+        self.manual_paused = True
+        self.health_state = HealthState.PAUSED
+
+    def resume(self) -> None:
+        self.manual_paused = False
+        if self.health_state == HealthState.PAUSED:
+            self.health_state = HealthState.HEALTHY
 
     def compute_next_delay_seconds(self) -> float:
         """Compute next sleep duration with ±jitter, backoff, and Retry-After honor."""
@@ -119,14 +158,28 @@ class MonitorScheduler:
                 cooldown_seconds=self._settings.alert_cooldown_seconds,
             )
 
-    async def run_once(self) -> CycleReport:
+    async def run_once(
+        self, *, trigger: str = "scheduled", now_override: datetime | None = None
+    ) -> CycleReport:
         """Execute one complete monitor cycle safely."""
         corr_id = uuid.uuid4().hex[:12]
         token = correlation_id_ctx.set(corr_id)
-        started_at = utcnow()
+        started_at = now_override or utcnow()
         self._last_retry_after = None
 
         try:
+            if trigger == "scheduled" and (
+                self.manual_paused or is_quiet_hours(self._settings, started_at)
+            ):
+                self.health_state = HealthState.PAUSED
+                logger.info("Monitoring paused or within quiet hours; skipping scheduled poll.")
+                return CycleReport(
+                    correlation_id=corr_id,
+                    health_state=self.health_state,
+                    paused=True,
+                )
+
+            self._session_manager.refresh_expiry_state(now=started_at)
             if not self._session_manager.is_polling_allowed:
                 self.health_state = HealthState.AUTH_REQUIRED
                 self.last_error_category = "auth_required"
@@ -154,7 +207,12 @@ class MonitorScheduler:
                     error_category="auth_required",
                 )
 
-            fetch_res = await self._tpo_client.fetch_companies()
+            is_manual = trigger == "manual"
+            job = await self._browser_actor.poll(manual=is_manual)
+            fetch_res = job.fetch_result or FetchResult(
+                outcome=FetchOutcome.NETWORK_ERROR,
+                error_detail=job.error or "Browser job returned no result",
+            )
             auth_state = self._session_manager.record_fetch_result(fetch_res)
 
             if fetch_res.retry_after_seconds is not None:
@@ -180,6 +238,11 @@ class MonitorScheduler:
                     repo = MonitorRepository(db)
                     ms = repo.get_or_create_monitor_state()
                     ms.auth_state = auth_state.value
+                    repo.sync_auth_state(
+                        state=self._session_manager.metadata.to_persisted_state(),
+                        login_at=self._session_manager.metadata.authenticated_at,
+                        expires_at=self._session_manager.metadata.expires_at,
+                    )
 
                     if fetch_res.outcome == FetchOutcome.AUTH_REQUIRED:
                         self.health_state = HealthState.AUTH_REQUIRED
@@ -200,6 +263,7 @@ class MonitorScheduler:
                         )
                         repo.record_monitoring_log(
                             correlation_id=corr_id,
+                            trigger=trigger,
                             started_at=started_at,
                             finished_at=utcnow(),
                             outcome="auth_error",
@@ -232,6 +296,7 @@ class MonitorScheduler:
                             )
                         repo.record_monitoring_log(
                             correlation_id=corr_id,
+                            trigger=trigger,
                             started_at=started_at,
                             finished_at=utcnow(),
                             outcome=err_cat,
@@ -264,6 +329,7 @@ class MonitorScheduler:
                             )
                             repo.record_monitoring_log(
                                 correlation_id=corr_id,
+                                trigger=trigger,
                                 started_at=started_at,
                                 finished_at=utcnow(),
                                 outcome="suspicious_shrink",
@@ -282,6 +348,7 @@ class MonitorScheduler:
                             updated_count = len(det_res.updated_ids)
                             repo.record_monitoring_log(
                                 correlation_id=corr_id,
+                                trigger=trigger,
                                 started_at=started_at,
                                 finished_at=utcnow(),
                                 outcome="success",
@@ -290,6 +357,18 @@ class MonitorScheduler:
                                 new_count=new_count,
                                 updated_count=updated_count,
                             )
+                            if auth_state == AuthState.EXPIRING_SOON and not is_quiet_hours(
+                                self._settings, started_at
+                            ):
+                                rem_sec = self._session_manager.metadata.seconds_remaining
+                                mins = max(1, rem_sec // 60) if rem_sec is not None else None
+                                enqueue_rate_limited_alert(
+                                    db,
+                                    event_type="EXPIRING_SOON",
+                                    alert_key="EXPIRING_SOON",
+                                    payload={"minutes_remaining": mins},
+                                    cooldown_seconds=self._settings.alert_cooldown_seconds,
+                                )
 
                     self._check_heartbeat(db)
             except SQLAlchemyError as exc:
@@ -329,6 +408,7 @@ class MonitorScheduler:
                 self.health_state = HealthState.DEGRADED
                 self.last_error_category = "unexpected_error"
             delay = self.compute_next_delay_seconds()
+            self.next_poll_at = utcnow() + timedelta(seconds=delay)
             try:
                 await asyncio.wait_for(stop_event.wait(), timeout=delay)
             except TimeoutError:

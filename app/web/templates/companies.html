@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Companies — TPO-Pulse{% endblock %}
+{% block content %}
+<div class="card">
+  <h3 style="margin-top:0;">Tracked Companies ({{ total }})</h3>
+  <table>
+    <thead><tr><th>ID</th><th>Company</th><th>Code</th><th>Type</th><th>Package</th><th>Deadline</th><th>Active</th></tr></thead>
+    <tbody>
+    {% for c in rows %}
+      <tr>
+        <td>{{ c.id }}</td>
+        <td>{{ c.company or '-' }}</td>
+        <td>{{ c.company_code or '-' }}</td>
+        <td>{{ c.placement_type or '-' }}</td>
+        <td>{{ c.min_package if c.min_package is not none else '-' }}{% if c.max_package and c.max_package != c.min_package %} – {{ c.max_package }}{% endif %}</td>
+        <td>{{ c.reg_end_date or '-' }}</td>
+        <td>{{ c.is_active }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div class="row" style="margin-top:0.8rem;">
+    {% if page > 1 %}<a class="btn secondary" href="/companies?page={{ page - 1 }}">Previous</a>{% endif %}
+    <span class="muted">Page {{ page }} of {{ total_pages }}</span>
+    {% if page < total_pages %}<a class="btn secondary" href="/companies?page={{ page + 1 }}">Next</a>{% endif %}
+  </div>
+</div>
+{% endblock %}
+

@@ -122,9 +122,9 @@ def format_auth_expired(payload: dict[str, Any]) -> str:
         f"<b>Detected At:</b> {_format_ist(payload.get('detected_at'))}",
         "",
         "<b>Action Required:</b>",
-        "1. Run <code>python -m scripts.login</code> locally and complete Google Auth MFA.",
-        "2. Copy <code>session_state.json</code> to the server (0600 permissions).",
-        "3. Reload session or restart the monitor container.",
+        "1. Open SSH-tunneled noVNC on your server (see <code>docs/RUNBOOK.md</code>).",
+        "2. Run <code>scripts.login</code> and complete Google Auth MFA inside the VM profile.",
+        "3. Reload session (<code>POST /admin/reload-session</code>) or restart <code>app</code>.",
     ]
     return _truncate("\n".join(lines))
 
@@ -142,6 +142,16 @@ def format_health_alert(payload: dict[str, Any]) -> str:
     return _truncate("\n".join(lines))
 
 
+def format_expiring_soon(payload: dict[str, Any]) -> str:
+    """Format an EXPIRING_SOON warning (T-10min)."""
+    mins = payload.get("minutes_remaining")
+    suffix = f" (~{mins} min left)" if mins is not None else ""
+    return (
+        f"⏳ <b>TPO SESSION EXPIRES SOON</b>{suffix}\n\n"
+        "Session expires soon. Send <code>/login</code> when convenient."
+    )
+
+
 def format_notification(event_type: str, payload: dict[str, Any]) -> str:
     """Dispatch formatting by event_type."""
     if event_type == "NEW":
@@ -150,4 +160,6 @@ def format_notification(event_type: str, payload: dict[str, Any]) -> str:
         return format_updated_company(payload)
     if event_type == "AUTH_EXPIRED":
         return format_auth_expired(payload)
+    if event_type == "EXPIRING_SOON":
+        return format_expiring_soon(payload)
     return format_health_alert(payload)

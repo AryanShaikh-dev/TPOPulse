@@ -7,7 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.api.check import main as check_main
-from app.api.profile_browser_client import classify_api_response
+from app.api.profile_browser_client import _cleanup_stale_profile_locks, classify_api_response
 from app.api.schemas import CompanyListResponse
 from app.api.types import FetchOutcome
 from app.config.settings import Settings
@@ -117,3 +117,16 @@ def test_cli_check_fixture_mode(capsys: pytest.CaptureFixture[str]) -> None:
     assert out["outcome"] == "OK"
     assert out["total_records"] == 2
     assert out["unique_ids"] == 2
+
+
+def test_cleanup_stale_profile_locks(tmp_path: Path) -> None:
+    for name in ("SingletonLock", "SingletonCookie", "SingletonSocket"):
+        (tmp_path / name).write_text("stale", encoding="utf-8")
+    keep = tmp_path / "Preferences"
+    keep.write_text("{}", encoding="utf-8")
+
+    _cleanup_stale_profile_locks(tmp_path)
+
+    for name in ("SingletonLock", "SingletonCookie", "SingletonSocket"):
+        assert not (tmp_path / name).exists()
+    assert keep.exists()

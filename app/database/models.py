@@ -111,6 +111,9 @@ class MonitoringLog(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     correlation_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    trigger: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="scheduled", server_default="scheduled"
+    )
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     finished_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     outcome: Mapped[str] = mapped_column(String(32), nullable=False)
@@ -137,6 +140,20 @@ class MonitorState(Base):
     current_state: Mapped[str] = mapped_column(String(32), nullable=False, default="STARTING")
     auth_state: Mapped[str] = mapped_column(String(32), nullable=False, default="UNAUTHENTICATED")
     last_error_category: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+
+class AuthStateRecord(Base):
+    """Single-row persisted auth state and expiry metadata (id=1)."""
+
+    __tablename__ = "auth_state"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    state: Mapped[str] = mapped_column(String(32), nullable=False, default="AUTH_REQUIRED")
+    login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )

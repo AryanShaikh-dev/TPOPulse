@@ -1,0 +1,13 @@
+<div
+  {% if job.status in ('pending', 'running') %}
+  hx-get="/jobs/{{ job.job_id }}"
+  hx-trigger="every 2s"
+  hx-swap="outerHTML"
+  {% endif %}
+  style="padding:0.65rem; border:1px solid #334155; border-radius:8px; background:#0f172a;">
+  <strong>Job {{ job.job_id }} ({{ job.job_type }})</strong> —
+  <span class="badge {% if job.status == 'succeeded' %}badge-ok{% elif job.status in ('pending', 'running') %}badge-warn{% else %}badge-err{% endif %}">{{ job.status }}</span>
+  {% if job.outcome %}<div class="muted">Outcome: {{ job.outcome }} | Companies: {{ job.companies_received if job.companies_received is not none else '-' }} | Duration: {{ job.duration_ms if job.duration_ms is not none else '-' }} ms</div>{% endif %}
+  {% if job.error %}<div style="color:#fca5a5;">Error: {{ job.error }}</div>{% endif %}
+</div>
+

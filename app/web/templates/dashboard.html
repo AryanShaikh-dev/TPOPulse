@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — TPO-Pulse{% endblock %}
+{% block content %}
+<div class="grid">
+  <div class="card">
+    <div class="muted">Monitor Health</div>
+    <h3 style="margin:0.25rem 0;">
+      <span class="badge {% if health_state == 'HEALTHY' %}badge-ok{% elif health_state in ('PAUSED', 'STARTING') %}badge-warn{% else %}badge-err{% endif %}">{{ health_state }}</span>
+    </h3>
+    <div class="muted">Paused: {{ "Yes" if manual_paused else "No" }} | DB: {{ db_status }}</div>
+  </div>
+  <div class="card">
+    <div class="muted">Auth State</div>
+    <h3 style="margin:0.25rem 0;">
+      <span class="badge {% if auth_state == 'AUTHENTICATED' %}badge-ok{% elif auth_state in ('EXPIRING_SOON', 'LOGGING_IN', 'AWAITING_CODE') %}badge-warn{% else %}badge-err{% endif %}">{{ auth_state }}</span>
+    </h3>
+    <div class="muted">Time left: {{ time_left_str }}</div>
+  </div>
+  <div class="card">
+    <div class="muted">Last Successful Poll</div>
+    <div style="font-weight:600; margin-top:0.25rem;">{{ last_poll_str }}</div>
+    <div class="muted">Next poll: {{ next_poll_str }}</div>
+  </div>
+</div>
+
+<div class="card">
+  <h3 style="margin-top:0;">Quick Actions</h3>
+  <div class="row">
+    <button hx-post="/actions/check-auth" hx-target="#job-result" hx-swap="innerHTML">Check Auth</button>
+    <button hx-post="/actions/poll" hx-target="#job-result" hx-swap="innerHTML">Test Poll</button>
+    {% if manual_paused %}
+      <form method="post" action="/actions/resume" style="display:inline;"><button type="submit" class="secondary">Resume Monitoring</button></form>
+    {% else %}
+      <form method="post" action="/actions/pause" style="display:inline;"><button type="submit" class="secondary">Pause Monitoring</button></form>
+    {% endif %}
+  </div>
+  <div id="job-result" style="margin-top:0.9rem;"></div>
+</div>
+
+<div class="card">
+  <h3 style="margin-top:0;">Guided Re-Login (Portal MFA)</h3>
+  <div class="row" style="margin-bottom:0.75rem;">
+    <button hx-post="/actions/login" hx-target="#login-status" hx-swap="innerHTML">Start Login</button>
+  </div>
+  <div id="login-status" class="muted" style="margin-bottom:0.75rem;">
+    {% if login_active %}Login in progress (state: {{ auth_state }}).{% else %}Click Start Login, then enter your 6-digit code below when prompted.{% endif %}
+  </div>
+  <form hx-post="/actions/login/code" hx-target="#login-status" hx-swap="innerHTML" class="row">
+    <input type="text" name="code" pattern="[0-9]{6}" maxlength="6" placeholder="6-digit MFA code" style="max-width:200px;" required>
+    <button type="submit">Submit Code</button>
+  </form>
+</div>
+{% endblock %}
+

@@ -1,0 +1,2 @@
+"""Dashboard web UI package."""
+

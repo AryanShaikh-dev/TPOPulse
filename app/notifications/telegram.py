@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Any
 
 import httpx
 
@@ -48,7 +49,11 @@ class TelegramClient:
         return bool(self._settings.telegram_bot_token and self._settings.telegram_chat_id)
 
     async def __aenter__(self) -> "TelegramClient":
-        timeout = httpx.Timeout(timeout=20.0, connect=10.0, read=15.0)
+        timeout = httpx.Timeout(
+            timeout=float(self._settings.telegram_poll_timeout_seconds) + 15.0,
+            connect=10.0,
+            read=float(self._settings.telegram_poll_timeout_seconds) + 10.0,
+        )
         self._client = httpx.AsyncClient(
             base_url="https://api.telegram.org",
             timeout=timeout,
@@ -62,9 +67,16 @@ class TelegramClient:
             await self._client.aclose()
             self._client = None
 
-    async def send_message(self, html_text: str) -> TelegramSendResult:
-        """Send an HTML-formatted message to the configured Telegram chat."""
-        if not self.is_configured:
+    async def send_message(
+        self,
+        html_text: str,
+        *,
+        chat_id: int | str | None = None,
+        reply_markup: dict[str, Any] | None = None,
+    ) -> TelegramSendResult:
+        """Send an HTML-formatted message to the configured (or specified) Telegram chat."""
+        target_chat = chat_id if chat_id is not None else self._settings.telegram_chat_id
+        if not self._settings.telegram_bot_token or not target_chat:
             return TelegramSendResult(
                 outcome=TelegramSendOutcome.NOT_CONFIGURED,
                 error_detail="TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not configured",
@@ -73,14 +85,15 @@ class TelegramClient:
             raise RuntimeError("TelegramClient must be used as an async context manager.")
 
         token = self._settings.telegram_bot_token
-        chat_id = self._settings.telegram_chat_id
         path = f"/bot{token}/sendMessage"
-        payload = {
-            "chat_id": chat_id,
+        payload: dict[str, Any] = {
+            "chat_id": target_chat,
             "text": html_text,
             "parse_mode": "HTML",
             "disable_web_page_preview": True,
         }
+        if reply_markup is not None:
+            payload["reply_markup"] = reply_markup
 
         try:
             resp = await self._client.post(path, json=payload)
@@ -142,4 +155,45 @@ class TelegramClient:
             outcome=TelegramSendOutcome.PERMANENT_ERROR,
             error_detail=redact_string(f"Telegram HTTP {resp.status_code}: {resp.text[:200]}"),
         )
+
+    async def get_updates(
+        self, *, offset: int | None = None, timeout: int = 25
+    ) -> list[dict[str, Any]]:
+        """Long-poll Telegram getUpdates (outbound only). Never logs token."""
+        if not self._settings.telegram_bot_token or self._client is None:
+            return []
+        token = self._settings.telegram_bot_token
+        params: dict[str, Any] = {"timeout": timeout, "allowed_updates": ["message"]}
+        if offset is not None:
+            params["offset"] = offset
+        try:
+            resp = await self._client.post(f"/bot{token}/getUpdates", json=params)
+        except (httpx.TimeoutException, httpx.NetworkError, httpx.ProtocolError) as exc:
+            logger.warning("Telegram getUpdates error: %s", redact_string(str(exc)))
+            return []
+        if resp.status_code != 200:
+            logger.warning("Telegram getUpdates HTTP %s", resp.status_code)
+            return []
+        try:
+            data = resp.json()
+        except ValueError:
+            return []
+        if not isinstance(data, dict) or data.get("ok") is not True:
+            return []
+        result = data.get("result")
+        return [u for u in result if isinstance(u, dict)] if isinstance(result, list) else []
+
+    async def delete_message(self, chat_id: int | str, message_id: int | str) -> bool:
+        """Delete a message (e.g. user's MFA code reply). Never logs token."""
+        if not self._settings.telegram_bot_token or self._client is None:
+            return False
+        token = self._settings.telegram_bot_token
+        try:
+            resp = await self._client.post(
+                f"/bot{token}/deleteMessage",
+                json={"chat_id": chat_id, "message_id": message_id},
+            )
+            return resp.status_code == 200
+        except (httpx.TimeoutException, httpx.NetworkError, httpx.ProtocolError):
+            return False
 

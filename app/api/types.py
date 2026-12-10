@@ -1,6 +1,7 @@
 """Shared fetch outcome types for TPO monitoring."""
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
@@ -29,4 +30,5 @@ class FetchResult:
     error_detail: str | None = None
     retry_after_seconds: float | None = None
     security_alert: bool = False
+    jwt_exp: datetime | None = None
 

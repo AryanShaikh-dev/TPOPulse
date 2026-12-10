@@ -41,6 +41,7 @@ class Settings(BaseSettings):
 
     # Profile metadata check (no replay)
     session_state_path: Path = Path("./secrets/chrome_profile")
+    secrets_dir: Path = Path("/run/secrets")
 
     # Database (Phase 3+)
     database_url: str = "postgresql+psycopg://tpo:tpo@localhost:5432/tpo_monitor"
@@ -56,11 +57,20 @@ class Settings(BaseSettings):
     telegram_rate_limit_seconds: float = Field(default=1.0, ge=0.0)
     telegram_digest_threshold: int = Field(default=10, ge=1)
     alert_cooldown_seconds: int = Field(default=14400, ge=60)
+    owner_telegram_id: int | None = None
+    mfa_prompt_timeout_seconds: int = Field(default=120, ge=30, le=600)
+    telegram_poll_timeout_seconds: int = Field(default=25, ge=5, le=50)
 
     # Scheduler, Health & Admin (Phase 6+)
     heartbeat_alert_hours: float = Field(default=6.0, gt=0)
     degraded_alert_threshold: int = Field(default=3, ge=1)
     admin_api_key: str | None = None
+
+    # Quiet hours (Milestone 3)
+    quiet_hours_enabled: bool = True
+    quiet_hours_start: str = "23:00"
+    quiet_hours_end: str = "07:00"
+    quiet_hours_timezone: str = "Asia/Kolkata"
 
     # Logging
     log_level: str = "INFO"

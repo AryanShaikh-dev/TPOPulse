@@ -2,8 +2,9 @@
 
 import asyncio
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import httpx
 import respx
@@ -13,13 +14,14 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.schemas import CompanyRecord
 from app.api.types import FetchOutcome, FetchResult
+from app.auth.login_job import AskCodeFn, StateHookFn
 from app.auth.session_manager import SessionManager
 from app.config.settings import Settings
 from app.database.connection import create_db_engine, create_session_factory, db_session
 from app.database.models import Base, Company, MonitoringLog, MonitorState, NotificationLog, utcnow
 from app.main import create_app
 from app.monitoring.health import HealthState
-from app.monitoring.scheduler import MonitorScheduler
+from app.monitoring.scheduler import MonitorScheduler, is_quiet_hours
 from app.notifications.telegram import TelegramClient
 
 
@@ -34,6 +36,17 @@ class FakeTPOClient:
         res = self._results[self.calls]
         self.calls += 1
         return res
+
+    async def check_auth(self) -> FetchResult:
+        return FetchResult(outcome=FetchOutcome.OK, http_status=200)
+
+    async def login(
+        self,
+        ask_user: AskCodeFn,
+        *,
+        on_state_change: StateHookFn | None = None,
+    ) -> FetchResult:
+        return FetchResult(outcome=FetchOutcome.OK, http_status=200)
 
 
 def _ok_result(records: list[dict[str, object]]) -> FetchResult:
@@ -62,6 +75,7 @@ def _settings(profile_dir: Path, **overrides: object) -> Settings:
         "telegram_rate_limit_seconds": 0.0,
         "degraded_alert_threshold": 1,
         "admin_api_key": "super-admin-key",
+        "quiet_hours_enabled": False,
     }
     defaults.update(overrides)
     return Settings(**defaults)  # type: ignore[arg-type]
@@ -263,3 +277,50 @@ def test_fastapi_health_and_admin_reload(tmp_path: Path) -> None:
         )
         assert ok_reload.status_code == 200
         assert ok_reload.json()["reloaded"] is True
+
+
+def test_quiet_hours_skips_scheduled_but_allows_manual(tmp_path: Path) -> None:
+    profile_dir = tmp_path / "chrome_profile"
+    profile_dir.mkdir()
+    sf = _make_sf()
+    cfg = _settings(
+        profile_dir,
+        quiet_hours_enabled=True,
+        quiet_hours_start="23:00",
+        quiet_hours_end="07:00",
+        quiet_hours_timezone="Asia/Kolkata",
+    )
+    ist = ZoneInfo("Asia/Kolkata")
+    assert is_quiet_hours(cfg, datetime(2026, 12, 9, 23, 30, tzinfo=ist)) is True
+    assert is_quiet_hours(cfg, datetime(2026, 12, 10, 2, 0, tzinfo=ist)) is True
+    assert is_quiet_hours(cfg, datetime(2026, 12, 10, 6, 59, tzinfo=ist)) is True
+    assert is_quiet_hours(cfg, datetime(2026, 12, 10, 7, 0, tzinfo=ist)) is False
+    assert is_quiet_hours(cfg, datetime(2026, 12, 9, 22, 59, tzinfo=ist)) is False
+
+    fake_tpo = FakeTPOClient([_ok_result([{"id": 10, "company": "Alpha", "isactive": True}])])
+    mgr = SessionManager(profile_dir)
+    mgr.load()
+
+    async def _run() -> None:
+        with respx.mock(base_url="https://api.telegram.org"):
+            async with TelegramClient(cfg) as tg:
+                sched = MonitorScheduler(
+                    settings=cfg,
+                    session_factory=sf,
+                    session_manager=mgr,
+                    tpo_client=fake_tpo,
+                    telegram_client=tg,
+                )
+                quiet_dt = datetime(2026, 12, 10, 1, 30, tzinfo=ist)
+                r_sched = await sched.run_once(trigger="scheduled", now_override=quiet_dt)
+                assert r_sched.paused is True
+                assert r_sched.health_state == HealthState.PAUSED
+                assert fake_tpo.calls == 0
+
+                # Manual poll still runs during quiet hours
+                r_manual = await sched.run_once(trigger="manual", now_override=quiet_dt)
+                assert r_manual.paused is False
+                assert r_manual.health_state == HealthState.HEALTHY
+                assert fake_tpo.calls == 1
+
+    asyncio.run(_run())
