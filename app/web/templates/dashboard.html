@@ -21,6 +21,15 @@
     <div style="font-weight:600; margin-top:0.25rem;">{{ last_poll_str }}</div>
     <div class="muted">Next poll: {{ next_poll_str }}</div>
   </div>
+  <div class="card">
+    <div class="muted">Cost (Estimate)</div>
+    {% if cost %}
+      <div style="font-weight:600; margin-top:0.25rem;">${{ "%.2f"|format(cost.estimated_spend_usd) }} / ${{ "%.2f"|format(cost.credit_total_usd) }} ({{ "%.1f"|format(cost.pct_used) }}%)</div>
+      <div class="muted">Rem: ${{ "%.2f"|format(cost.remaining_credit_usd) }} | {{ "%.1f"|format(cost.uptime_hours) }}h | End: {{ cost.projected_end_date or "N/A" }}</div>
+    {% else %}
+      <div class="muted" style="margin-top:0.25rem;">Estimate unavailable</div>
+    {% endif %}
+  </div>
 </div>
 
 <div class="card">

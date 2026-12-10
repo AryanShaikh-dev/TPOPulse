@@ -8,6 +8,7 @@ from typing import Any
 from app.auth.login_coordinator import LoginCoordinator
 from app.auth.session_manager import SessionManager
 from app.config.settings import Settings
+from app.cost_guard import get_current_cost_estimate
 from app.monitoring.scheduler import MonitorScheduler
 from app.notifications.telegram import TelegramClient, TelegramSendOutcome, TelegramSendResult
 from app.utils.logger import get_logger
@@ -166,6 +167,20 @@ class TelegramBotController:
                 await self._tg.send_message("🛑 Login cancelled.", chat_id=chat_id)
             else:
                 await self._tg.send_message("ℹ️ No active login to cancel.", chat_id=chat_id)
+        elif cmd == "/cost":
+            est = await get_current_cost_estimate(
+                self._settings, self._scheduler._session_factory
+            )
+            proj = est.projected_end_date or "N/A"
+            await self._tg.send_message(
+                f"💰 <b>TPO-Pulse Cost (ESTIMATE)</b>\n"
+                f"• <b>Est. Spend:</b> ${est.estimated_spend_usd:.2f} / ${est.credit_total_usd:.2f} ({est.pct_used:.1f}%)\n"
+                f"• <b>Est. Remaining:</b> ${est.remaining_credit_usd:.2f}\n"
+                f"• <b>Uptime:</b> {est.uptime_hours:.1f} h @ ${est.hourly_price_usd:.4f}/h ({html.escape(est.price_source)})\n"
+                f"• <b>Disk+IP Est.:</b> ${est.extras_usd:.2f}\n"
+                f"• <b>Projected End:</b> {html.escape(proj)}",
+                chat_id=chat_id,
+            )
 
     async def run_forever(self, stop_event: asyncio.Event) -> None:
         """Long-poll Telegram updates until stop_event is set."""

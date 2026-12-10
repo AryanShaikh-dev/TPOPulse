@@ -160,6 +160,42 @@ def format_vm_lifecycle(payload: dict[str, Any]) -> str:
     return "VM lifecycle event."
 
 
+def format_cost_report(payload: dict[str, Any]) -> str:
+    """Format a daily COST_REPORT notification (all figures are estimates)."""
+    spend = payload.get("estimated_spend_usd", 0.0)
+    remaining = payload.get("remaining_credit_usd", 0.0)
+    total = payload.get("credit_total_usd", 100.0)
+    pct = payload.get("pct_used", 0.0)
+    hours = payload.get("uptime_hours", 0.0)
+    proj = payload.get("projected_end_date") or "N/A"
+    lines = [
+        "💰 <b>Daily Cost Report (ESTIMATE)</b>",
+        "",
+        f"• <b>Est. Spend:</b> ${spend:.2f} / ${total:.2f} ({pct:.1f}%)",
+        f"• <b>Est. Remaining Credit:</b> ${remaining:.2f}",
+        f"• <b>Tracked Uptime:</b> {hours:.1f} h",
+        f"• <b>Projected End Date:</b> {_esc(proj)}",
+    ]
+    return _truncate("\n".join(lines))
+
+
+def format_cost_alert(payload: dict[str, Any]) -> str:
+    """Format a COST_ALERT threshold notification (all figures are estimates)."""
+    thresh = payload.get("threshold_pct", 0)
+    spend = payload.get("estimated_spend_usd", 0.0)
+    remaining = payload.get("remaining_credit_usd", 0.0)
+    total = payload.get("credit_total_usd", 100.0)
+    proj = payload.get("projected_end_date") or "N/A"
+    lines = [
+        f"🚨 <b>Credit Burn Alert: {thresh}% (ESTIMATE)</b>",
+        "",
+        f"• <b>Est. Spend:</b> ${spend:.2f} / ${total:.2f}",
+        f"• <b>Est. Remaining:</b> ${remaining:.2f}",
+        f"• <b>Projected End Date:</b> {_esc(proj)}",
+    ]
+    return _truncate("\n".join(lines))
+
+
 def format_notification(event_type: str, payload: dict[str, Any]) -> str:
     """Dispatch formatting by event_type."""
     if event_type == "NEW":
@@ -172,4 +208,8 @@ def format_notification(event_type: str, payload: dict[str, Any]) -> str:
         return format_expiring_soon(payload)
     if event_type == "VM_LIFECYCLE":
         return format_vm_lifecycle(payload)
+    if event_type == "COST_REPORT":
+        return format_cost_report(payload)
+    if event_type == "COST_ALERT":
+        return format_cost_alert(payload)
     return format_health_alert(payload)

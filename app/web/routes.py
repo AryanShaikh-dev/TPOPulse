@@ -20,6 +20,7 @@ from app.api.browser_actor import BrowserActor
 from app.auth.login_coordinator import LoginCoordinator
 from app.auth.session_manager import SessionManager
 from app.config.settings import Settings
+from app.cost_guard import CostEstimate, get_current_cost_estimate
 from app.database.connection import db_session
 from app.database.models import Company, MonitoringLog, MonitorState, NotificationLog
 from app.monitoring.scheduler import MonitorScheduler
@@ -116,7 +117,7 @@ def logout_submit(request: Request) -> Response:
 
 
 @router.get("/", response_class=HTMLResponse)
-def dashboard_home(request: Request) -> Response:
+async def dashboard_home(request: Request) -> Response:
     settings: Settings = request.app.state.settings
     redir = _require_auth_or_redirect(request, settings)
     if redir is not None:
@@ -140,6 +141,12 @@ def dashboard_home(request: Request) -> Response:
     rem = session_mgr.metadata.seconds_remaining
     time_left_str = f"{rem // 60}m {rem % 60}s" if rem is not None else "N/A"
 
+    cost_est: CostEstimate | None = None
+    try:
+        cost_est = await get_current_cost_estimate(settings, sf)
+    except Exception:
+        cost_est = None
+
     return templates.TemplateResponse(
         request,
         "dashboard.html",
@@ -152,6 +159,7 @@ def dashboard_home(request: Request) -> Response:
             "last_poll_str": _fmt_ist(last_poll_dt),
             "next_poll_str": _fmt_ist(scheduler.next_poll_at if scheduler else None),
             "login_active": coord.is_active if coord else False,
+            "cost": cost_est,
         },
     )
 

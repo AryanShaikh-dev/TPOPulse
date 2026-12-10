@@ -19,6 +19,7 @@ from app.auth.login_coordinator import LoginCoordinator
 from app.auth.session_manager import AuthState, SessionManager
 from app.config.secrets import read_secret_file
 from app.config.settings import Settings, get_settings
+from app.cost_guard import record_vm_boot, record_vm_shutdown
 from app.database.connection import create_db_engine, create_session_factory, db_session
 from app.database.models import NotificationLog, utcnow
 from app.database.repository import MonitorRepository
@@ -49,6 +50,7 @@ def create_app(
 
     def _run_startup_hook() -> None:
         session_manager.metadata.state = AuthState.AUTH_REQUIRED
+        record_vm_boot(session_factory)
         try:
             with db_session(session_factory) as db:
                 repo = MonitorRepository(db)
@@ -111,6 +113,7 @@ def create_app(
                 yield
             finally:
                 stop_event.set()
+                record_vm_shutdown(session_factory)
                 for t in tasks:
                     t.cancel()
                     with contextlib.suppress(asyncio.CancelledError):

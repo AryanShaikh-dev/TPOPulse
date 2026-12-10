@@ -15,6 +15,7 @@ from app.api.browser_actor import BrowserActor, BrowserClientProtocol
 from app.api.types import FetchOutcome, FetchResult
 from app.auth.session_manager import AuthState, SessionManager
 from app.config.settings import Settings
+from app.cost_guard import run_cost_guard_tick
 from app.database.connection import db_session, postgres_advisory_lock
 from app.database.models import utcnow
 from app.database.repository import MonitorRepository
@@ -402,6 +403,7 @@ class MonitorScheduler:
         logger.info("Monitor scheduler loop started.")
         while not stop_event.is_set():
             try:
+                await run_cost_guard_tick(self._settings, self._session_factory)
                 await self.run_once()
             except Exception:
                 logger.exception("Unhandled error in monitor cycle")

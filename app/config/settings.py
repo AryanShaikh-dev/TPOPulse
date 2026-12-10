@@ -72,6 +72,17 @@ class Settings(BaseSettings):
     quiet_hours_end: str = "07:00"
     quiet_hours_timezone: str = "Asia/Kolkata"
 
+    # Cost Guard (Estimates)
+    azure_vm_sku: str = "Standard_B2als_v2"
+    azure_region: str = "southcentralindia"
+    hourly_price_usd: float = Field(default=0.0156, gt=0.0)
+    disk_ip_usd_per_month: float = Field(default=6.0, ge=0.0)
+    credit_total_usd: float = Field(default=100.0, gt=0.0)
+    credit_start_date: str | None = None
+    cost_report_hour_ist: int = Field(default=8, ge=0, le=23)
+    auto_deallocate_at_pct: float | None = Field(default=None, gt=0.0, le=100.0)
+    nightly_shutdown_script: Path = Path("/opt/tpo-monitor/ops/nightly_shutdown.sh")
+
     # Logging
     log_level: str = "INFO"
     log_json: bool = True
