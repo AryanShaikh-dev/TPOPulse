@@ -196,6 +196,22 @@ def format_cost_alert(payload: dict[str, Any]) -> str:
     return _truncate("\n".join(lines))
 
 
+def format_disk_alert(payload: dict[str, Any]) -> str:
+    """Format a DISK_ALERT (>80% disk usage) notification."""
+    used_pct = payload.get("used_pct", 0.0)
+    free_gb = payload.get("free_gb", 0.0)
+    total_gb = payload.get("total_gb", 0.0)
+    path = _esc(payload.get("path") or "/")
+    lines = [
+        "⚠️ <b>VM Disk Usage Alert</b>",
+        "",
+        f"• <b>Mount:</b> <code>{path}</code>",
+        f"• <b>Used:</b> {used_pct:.1f}%",
+        f"• <b>Free:</b> {free_gb:.2f} GB / {total_gb:.2f} GB",
+    ]
+    return _truncate("\n".join(lines))
+
+
 def format_notification(event_type: str, payload: dict[str, Any]) -> str:
     """Dispatch formatting by event_type."""
     if event_type == "NEW":
@@ -212,4 +228,6 @@ def format_notification(event_type: str, payload: dict[str, Any]) -> str:
         return format_cost_report(payload)
     if event_type == "COST_ALERT":
         return format_cost_alert(payload)
+    if event_type == "DISK_ALERT":
+        return format_disk_alert(payload)
     return format_health_alert(payload)

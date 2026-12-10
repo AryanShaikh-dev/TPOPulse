@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import shutil
 import subprocess
 import time
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.config.settings import Settings
 from app.database.connection import db_session
 from app.database.models import NotificationLog, VmUptime, utcnow
+from app.notifications.outbox import enqueue_rate_limited_alert
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -259,6 +261,36 @@ async def get_current_cost_estimate(
         )
 
 
+def check_disk_usage(
+    settings: Settings,
+    session_factory: sessionmaker[Session],
+    *,
+    path: str = "/",
+    threshold_pct: float = 80.0,
+) -> float:
+    """Return disk used % and queue a rate-limited DISK_ALERT when above threshold."""
+    usage = shutil.disk_usage(path)
+    used_pct = (usage.used / usage.total) * 100.0 if usage.total > 0 else 0.0
+    if used_pct > threshold_pct:
+        free_gb = usage.free / (1024**3)
+        total_gb = usage.total / (1024**3)
+        with contextlib.suppress(Exception), db_session(session_factory) as db:
+            enqueue_rate_limited_alert(
+                db,
+                event_type="DISK_ALERT",
+                alert_key="DISK_FULL",
+                payload={
+                    "used_pct": round(used_pct, 1),
+                    "free_gb": round(free_gb, 2),
+                    "total_gb": round(total_gb, 2),
+                    "path": path,
+                    "detected_at": utcnow().isoformat(),
+                },
+                cooldown_seconds=settings.alert_cooldown_seconds,
+            )
+    return used_pct
+
+
 async def run_cost_guard_tick(
     settings: Settings,
     session_factory: sessionmaker[Session],
@@ -268,6 +300,7 @@ async def run_cost_guard_tick(
     """Update uptime heartbeat, queue 08:00 IST report & 50/75/90% alerts, and enforce auto-stop."""
     now_utc = _ensure_utc(now or utcnow())
     touch_vm_uptime(session_factory, now=now_utc)
+    check_disk_usage(settings, session_factory)
     est = await get_current_cost_estimate(settings, session_factory, now=now_utc)
 
     now_ist = now_utc.astimezone(_IST)

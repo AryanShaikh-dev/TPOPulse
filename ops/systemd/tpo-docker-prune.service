@@ -1,0 +1,9 @@
+[Unit]
+Description=TPO-Pulse Weekly Docker Image Prune
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/docker image prune -f
+StandardOutput=journal
+StandardError=journal

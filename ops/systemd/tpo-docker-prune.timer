@@ -1,0 +1,9 @@
+[Unit]
+Description=Weekly Docker Image Prune for TPO-Pulse
+
+[Timer]
+OnCalendar=Sun *-*-* 04:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
