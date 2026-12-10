@@ -1,6 +1,7 @@
 """Async monitoring scheduler with jitter, backoff, advisory lock, and heartbeat."""
 
 import asyncio
+import contextlib
 import random
 import uuid
 from dataclasses import dataclass
@@ -174,10 +175,17 @@ class MonitorScheduler:
             ):
                 self.health_state = HealthState.PAUSED
                 logger.info("Monitoring paused or within quiet hours; skipping scheduled poll.")
+                outbox_sent = 0
+                with contextlib.suppress(SQLAlchemyError):
+                    outbox_stats = await self._outbox.process_pending(
+                        self._session_factory, self._telegram_client
+                    )
+                    outbox_sent = outbox_stats.sent
                 return CycleReport(
                     correlation_id=corr_id,
                     health_state=self.health_state,
                     paused=True,
+                    outbox_sent=outbox_sent,
                 )
 
             self._session_manager.refresh_expiry_state(now=started_at)

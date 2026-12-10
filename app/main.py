@@ -175,11 +175,15 @@ def create_app(
         }
 
     @app.post("/admin/pause")
-    def admin_pause(x_admin_key: str | None = Header(default=None)) -> dict[str, Any]:
+    async def admin_pause(x_admin_key: str | None = Header(default=None)) -> dict[str, Any]:
         _require_admin_key(x_admin_key)
         scheduler: MonitorScheduler | None = getattr(app.state, "scheduler", None)
         if scheduler is not None:
             scheduler.pause()
+            with contextlib.suppress(Exception):
+                await scheduler._outbox.process_pending(
+                    session_factory, scheduler._telegram_client
+                )
         return {
             "paused": True,
             "health_state": scheduler.health_state.value if scheduler else HealthState.PAUSED.value,
