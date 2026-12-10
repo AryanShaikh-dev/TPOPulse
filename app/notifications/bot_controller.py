@@ -174,9 +174,11 @@ class TelegramBotController:
             proj = est.projected_end_date or "N/A"
             await self._tg.send_message(
                 f"💰 <b>TPO-Pulse Cost (ESTIMATE)</b>\n"
-                f"• <b>Est. Spend:</b> ${est.estimated_spend_usd:.2f} / ${est.credit_total_usd:.2f} ({est.pct_used:.1f}%)\n"
+                f"• <b>Est. Spend:</b> ${est.estimated_spend_usd:.2f} / "
+                f"${est.credit_total_usd:.2f} ({est.pct_used:.1f}%)\n"
                 f"• <b>Est. Remaining:</b> ${est.remaining_credit_usd:.2f}\n"
-                f"• <b>Uptime:</b> {est.uptime_hours:.1f} h @ ${est.hourly_price_usd:.4f}/h ({html.escape(est.price_source)})\n"
+                f"• <b>Uptime:</b> {est.uptime_hours:.1f} h @ "
+                f"${est.hourly_price_usd:.4f}/h ({html.escape(est.price_source)})\n"
                 f"• <b>Disk+IP Est.:</b> ${est.extras_usd:.2f}\n"
                 f"• <b>Projected End:</b> {html.escape(proj)}",
                 chat_id=chat_id,

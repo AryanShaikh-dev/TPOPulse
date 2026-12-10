@@ -199,7 +199,8 @@ def compute_cost_estimate(
         projected_end_date = now_utc.astimezone(_IST).date().isoformat()
     elif daily_burn_usd > 0.0:
         days_left = remaining_credit_usd / daily_burn_usd
-        projected_end_date = (now_utc + timedelta(days=days_left)).astimezone(_IST).date().isoformat()
+        end_dt = (now_utc + timedelta(days=days_left)).astimezone(_IST)
+        projected_end_date = end_dt.date().isoformat()
 
     return CostEstimate(
         uptime_hours=round(uptime_hours, 2),
