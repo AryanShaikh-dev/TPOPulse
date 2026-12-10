@@ -115,8 +115,7 @@ def create_app(
         code = status.HTTP_200_OK if db_ok else status.HTTP_503_SERVICE_UNAVAILABLE
         return JSONResponse(status_code=code, content=payload)
 
-    @app.post("/admin/reload-session")
-    def reload_session(x_admin_key: str | None = Header(default=None)) -> dict[str, Any]:
+    def _require_admin_key(x_admin_key: str | None) -> None:
         expected_key = cfg.admin_api_key
         if not expected_key:
             with contextlib.suppress(OSError, ValueError):
@@ -131,11 +130,53 @@ def create_app(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid admin API key.",
             )
+
+    @app.post("/admin/reload-session")
+    def reload_session(x_admin_key: str | None = Header(default=None)) -> dict[str, Any]:
+        _require_admin_key(x_admin_key)
         loaded = session_manager.reload()
         return {
             "reloaded": loaded,
             "auth": session_manager.metadata.to_public_dict(),
         }
+
+    @app.post("/admin/pause")
+    def admin_pause(x_admin_key: str | None = Header(default=None)) -> dict[str, Any]:
+        _require_admin_key(x_admin_key)
+        scheduler: MonitorScheduler | None = getattr(app.state, "scheduler", None)
+        if scheduler is not None:
+            scheduler.pause()
+        return {
+            "paused": True,
+            "health_state": scheduler.health_state.value if scheduler else HealthState.PAUSED.value,
+        }
+
+    @app.get("/admin/outbox-status")
+    def admin_outbox_status(x_admin_key: str | None = Header(default=None)) -> dict[str, Any]:
+        _require_admin_key(x_admin_key)
+        from sqlalchemy import func, select
+
+        from app.database.connection import db_session
+        from app.database.models import NotificationLog
+
+        with db_session(session_factory) as db:
+            pending = int(
+                db.scalar(
+                    select(func.count())
+                    .select_from(NotificationLog)
+                    .where(NotificationLog.status == "pending")
+                )
+                or 0
+            )
+            failed = int(
+                db.scalar(
+                    select(func.count())
+                    .select_from(NotificationLog)
+                    .where(NotificationLog.status == "failed")
+                )
+                or 0
+            )
+        return {"pending": pending, "failed": failed, "empty": (pending + failed) == 0}
 
     return app
 

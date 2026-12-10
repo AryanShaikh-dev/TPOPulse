@@ -1,0 +1,15 @@
+[Unit]
+Description=TPO-Pulse Nightly Shutdown & Azure VM Deallocate
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/tpo-monitor
+ExecStart=/bin/bash /opt/tpo-monitor/ops/nightly_shutdown.sh
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
+

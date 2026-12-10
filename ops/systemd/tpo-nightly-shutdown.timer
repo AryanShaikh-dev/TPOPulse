@@ -1,0 +1,10 @@
+[Unit]
+Description=Run TPO-Pulse nightly shutdown at 22:55 IST (17:25 UTC)
+
+[Timer]
+OnCalendar=*-*-* 17:25:00 UTC
+Persistent=false
+
+[Install]
+WantedBy=timers.target
+
