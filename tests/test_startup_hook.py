@@ -9,7 +9,7 @@ from sqlalchemy import select
 from app.auth.session_manager import AuthState
 from app.config.settings import Settings
 from app.database.connection import create_db_engine, create_session_factory, db_session
-from app.database.models import Base, MonitorState, NotificationLog
+from app.database.models import AuthStateRecord, Base, NotificationLog
 from app.main import create_app
 from app.notifications.formatter import format_notification
 
@@ -44,9 +44,9 @@ def test_startup_hook_sets_auth_required_and_queues_single_message(tmp_path: Pat
             assert data["auth"]["state"] == AuthState.AUTH_REQUIRED.value
 
     with db_session(sf) as db:
-        ms = db.get(MonitorState, 1)
-        assert ms is not None
-        assert ms.auth_state == AuthState.AUTH_REQUIRED.value
+        auth_rec = db.get(AuthStateRecord, 1)
+        assert auth_rec is not None
+        assert auth_rec.state == AuthState.AUTH_REQUIRED.value
 
         rows = db.scalars(
             select(NotificationLog).where(NotificationLog.event_type == "VM_LIFECYCLE")
@@ -57,3 +57,4 @@ def test_startup_hook_sets_auth_required_and_queues_single_message(tmp_path: Pat
         assert format_notification("VM_LIFECYCLE", rows[0].payload) == (
             "VM started. Send /login to authenticate."
         )
+
