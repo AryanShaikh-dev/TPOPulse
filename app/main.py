@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import hmac
+import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -15,10 +16,12 @@ from fastapi.staticfiles import StaticFiles
 from app.api.browser_actor import BrowserActor
 from app.api.profile_browser_client import ProfileBrowserClient
 from app.auth.login_coordinator import LoginCoordinator
-from app.auth.session_manager import SessionManager
+from app.auth.session_manager import AuthState, SessionManager
 from app.config.secrets import read_secret_file
 from app.config.settings import Settings, get_settings
-from app.database.connection import create_db_engine, create_session_factory
+from app.database.connection import create_db_engine, create_session_factory, db_session
+from app.database.models import NotificationLog, utcnow
+from app.database.repository import MonitorRepository
 from app.monitoring.health import HealthState, build_health_payload
 from app.monitoring.scheduler import MonitorScheduler
 from app.notifications.bot_controller import TelegramBotController
@@ -42,9 +45,33 @@ def create_app(
     session_factory = create_session_factory(engine)
     session_manager = SessionManager(cfg.browser_profile_dir, cfg.browser_cdp_url)
     session_manager.load()
+    session_manager.metadata.state = AuthState.AUTH_REQUIRED
+
+    def _run_startup_hook() -> None:
+        session_manager.metadata.state = AuthState.AUTH_REQUIRED
+        try:
+            with db_session(session_factory) as db:
+                repo = MonitorRepository(db)
+                repo.sync_auth_state(state=AuthState.AUTH_REQUIRED.value)
+                db.add(
+                    NotificationLog(
+                        company_id=None,
+                        event_type="VM_LIFECYCLE",
+                        dedupe_key=f"BOOT:{uuid.uuid4().hex[:12]}",
+                        payload={
+                            "message": "VM started. Send /login to authenticate.",
+                            "detected_at": utcnow().isoformat(),
+                        },
+                        status="pending",
+                        created_at=utcnow(),
+                    )
+                )
+        except Exception as exc:
+            logger.warning("Startup hook DB sync skipped: %s", exc)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        _run_startup_hook()
         stop_event = asyncio.Event()
         async with ProfileBrowserClient(cfg) as tpo_client, TelegramClient(cfg) as tg_client:
             browser_actor = BrowserActor(tpo_client)

@@ -152,6 +152,14 @@ def format_expiring_soon(payload: dict[str, Any]) -> str:
     )
 
 
+def format_vm_lifecycle(payload: dict[str, Any]) -> str:
+    """Format a VM_LIFECYCLE startup/shutdown notification."""
+    msg = str(payload.get("message") or "").strip()
+    if msg:
+        return _truncate(_esc(msg))
+    return "VM lifecycle event."
+
+
 def format_notification(event_type: str, payload: dict[str, Any]) -> str:
     """Dispatch formatting by event_type."""
     if event_type == "NEW":
@@ -162,4 +170,6 @@ def format_notification(event_type: str, payload: dict[str, Any]) -> str:
         return format_auth_expired(payload)
     if event_type == "EXPIRING_SOON":
         return format_expiring_soon(payload)
+    if event_type == "VM_LIFECYCLE":
+        return format_vm_lifecycle(payload)
     return format_health_alert(payload)
