@@ -23,12 +23,18 @@ SCRIPT_PATH = REPO_ROOT / "ops" / "nightly_shutdown.sh"
 
 def _find_bash() -> str | None:
     for candidate in (
-        shutil.which("bash"),
         r"C:\Program Files\Git\bin\bash.exe",
         r"C:\Program Files\Git\usr\bin\bash.exe",
+        shutil.which("bash"),
     ):
-        if candidate and Path(candidate).exists():
-            return candidate
+        if not candidate:
+            continue
+        p = Path(candidate)
+        if not p.exists():
+            continue
+        if "system32" in str(p).lower():
+            continue
+        return str(p)
     return None
 
 
@@ -55,7 +61,8 @@ def test_admin_pause_and_outbox_status_endpoints(tmp_path: Path) -> None:
 
         outbox_res = client.get("/admin/outbox-status", headers=headers)
         assert outbox_res.status_code == 200
-        assert outbox_res.json() == {"pending": 0, "failed": 0, "empty": True}
+        # Startup hook queues 1 VM_LIFECYCLE boot notification
+        assert outbox_res.json() == {"pending": 1, "failed": 0, "empty": False}
 
         with db_session(sf) as db:
             db.add(
@@ -69,7 +76,7 @@ def test_admin_pause_and_outbox_status_endpoints(tmp_path: Path) -> None:
             )
         outbox_res2 = client.get("/admin/outbox-status", headers=headers)
         assert outbox_res2.status_code == 200
-        assert outbox_res2.json() == {"pending": 1, "failed": 0, "empty": False}
+        assert outbox_res2.json() == {"pending": 2, "failed": 0, "empty": False}
 
 
 class _MockServer:
