@@ -1,10 +1,11 @@
 {
   "Name": "TPO-Pulse VM Starter",
   "IsCustom": true,
-  "Description": "Least-privilege role to read and start a single Azure VM.",
+  "Description": "Least-privilege role to read, start, and deallocate a single Azure VM.",
   "Actions": [
     "Microsoft.Compute/virtualMachines/read",
-    "Microsoft.Compute/virtualMachines/start/action"
+    "Microsoft.Compute/virtualMachines/start/action",
+    "Microsoft.Compute/virtualMachines/deallocate/action"
   ],
   "NotActions": [],
   "DataActions": [],
@@ -13,3 +14,4 @@
     "/subscriptions/<SUBSCRIPTION_ID>/resourceGroups/<RESOURCE_GROUP>/providers/Microsoft.Compute/virtualMachines/<VM_NAME>"
   ]
 }
+

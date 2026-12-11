@@ -1,0 +1,40 @@
+# Canonical workflow copy (active workflow is at .github/workflows/vm-stop-backstop.yml)
+name: Stop Backstop TPO-Pulse VM (23:30 IST)
+
+on:
+  schedule:
+    # 18:00 UTC = 23:30 IST (backstop if 22:55 IST systemd shutdown missed)
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deallocate-backstop:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Azure Login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deallocate VM if still running
+        run: |
+          STATE=$(az vm get-instance-view \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --name "${{ vars.AZURE_VM_NAME }}" \
+            --query "instanceView.statuses[?starts_with(code,'PowerState/')].displayStatus | [0]" \
+            -o tsv)
+          echo "Current VM state: ${STATE}"
+          if [ "$STATE" = "VM deallocated" ]; then
+            echo "VM is already deallocated; nothing to do."
+            exit 0
+          fi
+          az vm deallocate \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --name "${{ vars.AZURE_VM_NAME }}" \
+            --no-wait

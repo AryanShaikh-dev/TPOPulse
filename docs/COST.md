@@ -34,10 +34,11 @@ GitHub Actions uses `.github/workflows/vm-start.yml` (copied in `ops/vm-start.ym
 {
   "Name": "TPO-Pulse VM Starter",
   "IsCustom": true,
-  "Description": "Least-privilege role to read and start a single Azure VM.",
+  "Description": "Least-privilege role to read, start, and deallocate a single Azure VM.",
   "Actions": [
     "Microsoft.Compute/virtualMachines/read",
-    "Microsoft.Compute/virtualMachines/start/action"
+    "Microsoft.Compute/virtualMachines/start/action",
+    "Microsoft.Compute/virtualMachines/deallocate/action"
   ],
   "NotActions": [],
   "DataActions": [],
@@ -88,14 +89,12 @@ systemctl list-timers --all | grep tpo-
 
 ---
 
-## 5. Azure Auto-Shutdown Backstop (23:30 IST) & Budget Alert
+## 5. Shutdown Backstop (23:30 IST) & Budget Alert
 
-1. **Auto-shutdown backstop:**
-   - Azure Portal → **`tpo-monitor-vm` → Operations → Auto-shutdown**.
-   - **Enabled:** `On`
-   - **Scheduled shutdown:** `23:30`
-   - **Time zone:** `(UTC+05:30) Chennai, Kolkata, Mumbai, New Delhi`
-   - Click **Save**. *(Catches the VM if the 22:55 IST systemd timer ever fails.)*
+1. **GitHub Actions backstop (`.github/workflows/vm-stop-backstop.yml`):**
+   - Azure's built-in Auto-shutdown (`Microsoft.DevTestLab/schedules`) is not available in `indiasouthcentral`.
+   - Instead, `.github/workflows/vm-stop-backstop.yml` runs at `18:00 UTC` (`23:30 IST`) via the same OIDC identity and deallocates the VM if it is not already `VM deallocated`.
+   - *(In regions that do support Auto-shutdown, you can optionally enable it under **VM → Operations → Auto-shutdown** at `23:30 IST` as well.)*
 
 2. **Azure Budget Alert:**
    - Azure Portal → **Cost Management + Billing → Budgets → + Add**.

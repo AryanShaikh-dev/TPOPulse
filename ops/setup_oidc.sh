@@ -38,10 +38,11 @@ cat > "$TMP_ROLE_JSON" <<EOF
 {
   "Name": "${ROLE_NAME}",
   "IsCustom": true,
-  "Description": "Least-privilege role to read and start a single Azure VM.",
+  "Description": "Least-privilege role to read, start, and deallocate a single Azure VM.",
   "Actions": [
     "Microsoft.Compute/virtualMachines/read",
-    "Microsoft.Compute/virtualMachines/start/action"
+    "Microsoft.Compute/virtualMachines/start/action",
+    "Microsoft.Compute/virtualMachines/deallocate/action"
   ],
   "NotActions": [],
   "DataActions": [],
@@ -89,3 +90,4 @@ echo "  AZURE_TENANT_ID=${TENANT_ID}"
 echo "  AZURE_SUBSCRIPTION_ID=${SUBSCRIPTION_ID}"
 echo "  AZURE_RESOURCE_GROUP=${RESOURCE_GROUP}"
 echo "  AZURE_VM_NAME=${VM_NAME}"
+
