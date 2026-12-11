@@ -1,85 +1,90 @@
-# TPO Placement Monitor
+# TPO-Pulse
 
-A production-grade, **strictly read-only** monitoring and Telegram notification service for the college Training & Placement Office (TPO) portal (`https://tpo.vierp.in/`).
+A **strictly read-only** placement monitoring, alerting, and cost-controlled Azure VM service for the college Training & Placement Office (TPO) portal (`https://tpo.vierp.in/`).
 
-## Features
-- **Read-only monitoring:** Polls `POST https://tpoapi.vierp.in/TPOCompanyScheduling/newschedulesdcopanies` every 15 minutes (with ±10% jitter, 5-minute enforced floor, exponential backoff, and `Retry-After` support) inside a persistent real-Chrome profile. **Never** calls any apply/submit endpoint.
-- **Idempotent baseline & change detection:** Imports initial companies atomically without spamming alerts; detects new companies by portal `id` (never dedupes by company name) and optionally notifies on significant updates (dates, package, placement type, eligibility, `isactive`).
-- **Crash-safe Telegram outbox:** Writes `notification_logs` in the same PostgreSQL transaction as company updates and marks `sent` only after Telegram confirms delivery.
-- **Manual MFA auth management:** Respects Google Authenticator TOTP MFA via a local headed Playwright login script (`scripts/login.py`), tracks session lifetime, pauses polling on expiry, and alerts you via Telegram.
-- **Observability & health:** Structured JSON logs with secret redaction, PostgreSQL advisory locks, `GET /health`, and API-key-protected `POST /admin/reload-session`.
+---
+
+## Key Features
+
+- **Read-Only Monitoring:** Polls `POST https://tpoapi.vierp.in/TPOCompanyScheduling/newschedulesdcopanies` every 15 minutes (±10% jitter, enforced 5-minute floor, exponential backoff, and `Retry-After` support) inside a persistent real-Chrome profile. **Never** calls any apply/submit endpoint.
+- **Idempotent Baseline & Change Detection:** Imports initial companies atomically without alert spam, detects new companies by portal `id`, and notifies on significant updates (dates, package, placement type, eligibility, `isactive`).
+- **Crash-Safe Telegram Outbox & Bot:** Writes `notification_logs` in the same PostgreSQL transaction as company updates, marks `sent` only after Telegram confirms delivery, and supports interactive `/status`, `/poll`, `/login`, `/cancel`, and `/cost` commands.
+- **Web Dashboard:** Password-protected FastAPI + HTMX dashboard (`/`) with Monitor Health, Auth State, Last/Next Poll, Cost (Estimate), Logs, Alerts, Companies, and guided MFA login.
+- **Manual MFA Auth Management:** Supports Google Authenticator TOTP MFA via Telegram `/login`, the Web Dashboard, or `scripts/login.py` over noVNC, pausing polling automatically on expiry.
+- **Cost Control & VM Scheduling:** Runs ~16 h/day (`07:00–23:00 IST`) on Azure (`Standard_B2als_v2`), deallocates overnight via managed identity (`ops/nightly_shutdown.sh`) + GitHub Actions OIDC (`07:00 IST` start / `23:30 IST` backstop), tracks uptime in `vm_uptime`, and reports estimated credit burn.
+
+---
 
 ## Project Structure
-```
+
+```text
 app/
-├── main.py                      # FastAPI app, /health, /admin/reload-session, lifespan
-├── config/settings.py           # Typed Pydantic settings & interval floor
-├── auth/session_manager.py      # Auth state machine & session metadata
-├── api/                         # ProfileBrowserClient, Pydantic schemas, check CLI
+├── main.py                      # FastAPI app, /health, /admin/*, startup/shutdown hooks
+├── cost_guard.py                # VM uptime tracking, retail price lookup, credit burn estimates
+├── config/                      # Typed Pydantic settings & Docker secret file reader
+├── auth/                        # SessionManager, LoginCoordinator, guided MFA login_job
+├── api/                         # ProfileBrowserClient, BrowserActor, Pydantic schemas
 ├── monitoring/                  # ChangeDetector, MonitorScheduler, HealthState
-├── database/                    # SQLAlchemy 2.x models, connection, repository
-├── notifications/               # HTML formatter, TelegramClient, OutboxProcessor
-└── utils/logger.py              # JSON logger with secret redaction
-alembic/                         # Database migrations
-scripts/                         # login.py, initialize_baseline.py, test_telegram.py
-tests/                           # Unit, integration, error-matrix, and E2E tests
-docs/                            # DECISIONS.md (ADRs), RUNBOOK.md
+├── database/                    # SQLAlchemy 2.x models, advisory locks, repository
+├── notifications/               # HTML formatter, TelegramClient, OutboxProcessor, BotController
+├── web/                         # Protected dashboard routes & Jinja2/HTMX templates
+└── utils/                       # Structured JSON logger with secret redaction
+alembic/                         # PostgreSQL schema migrations
+ops/                             # Nightly shutdown, OIDC setup, hygiene scripts & systemd units
+scripts/                         # login.py, initialize_baseline.py, test_telegram.py, generate_key.py
+tests/                           # Unit, integration, and E2E tests
+docs/                            # COST.md, RUNBOOK.md, COMMANDS.md, DECISIONS.md
 ```
 
-## Justified Dependencies
-- `httpx`: Async HTTP client for the Telegram Bot API.
-- `pydantic` & `pydantic-settings`: Typed env config and tolerant (`extra="allow"`) API validation.
-- `playwright`: Drives one persistent real-Chrome profile (`ProfileBrowserClient`) for UI-driven polling and manual MFA login.
-- `sqlalchemy`, `psycopg[binary]`, `alembic`: PostgreSQL ORM, advisory locks, and schema migrations.
-- `fastapi` & `uvicorn[standard]`: Lightweight `/health` endpoint and async scheduler host.
-- `pytest`, `respx`, `ruff`, `mypy`: Automated testing, HTTPX mocking, linting, and strict typing.
+---
 
 ## Quick Start (Local Development)
 
-1. **Create virtual environment & install dependencies:**
+1. **Create a virtual environment & install dependencies:**
    ```powershell
    python -m venv .venv
    .\.venv\Scripts\python.exe -m pip install -r requirements.txt
    .\.venv\Scripts\python.exe -m playwright install chromium
    ```
-2. **Configure environment:**
-   Copy `.env.example` to `.env` and fill in `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `POSTGRES_PASSWORD`, and `ADMIN_API_KEY`.
-   - *Tip:* To get your `TELEGRAM_CHAT_ID`, message `@userinfobot` on Telegram or send a message to your bot and check `https://api.telegram.org/bot<TOKEN>/getUpdates`.
+
+2. **Configure environment & secrets:**
+   Copy `.env.example` to `.env` and fill in your `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `OWNER_TELEGRAM_ID`, `POSTGRES_PASSWORD`, and `ADMIN_API_KEY`.
+   Create required files under `secrets/` (never committed): `tpo_user`, `tpo_pass`, `dashboard_password_hash`, and `admin_key`.
+
 3. **Test Telegram delivery:**
    ```powershell
    .\.venv\Scripts\python.exe -m scripts.test_telegram
    ```
+
 4. **Log in manually with Google Authenticator MFA:**
    ```powershell
    .\.venv\Scripts\python.exe -m scripts.login
    ```
-5. **Run tests, lint, and type checks:**
+
+5. **Run lint, type checks, and tests:**
    ```powershell
    .\.venv\Scripts\python.exe -m ruff check .
    .\.venv\Scripts\python.exe -m mypy app scripts tests
    .\.venv\Scripts\python.exe -m pytest -v
    ```
 
-## Docker & 24/7 VPS Deployment (e.g., Oracle Cloud Always Free)
+---
 
-1. **On your VPS (Ubuntu/Debian):**
-   - Install Docker & Docker Compose, enable UFW firewall (`allow OpenSSH`, optionally `443/tcp`), enable `unattended-upgrades`, and set NTP/timezone (`timedatectl set-timezone Asia/Kolkata`).
-2. **Clone repo & configure `.env`:**
+## Production Deployment (Docker Compose + Azure VM)
+
+1. **Provision & configure the VM:**
+   - Install Docker, Docker Compose, and Azure CLI; enable UFW firewall (`allow OpenSSH`, optionally `443/tcp`); set timezone to `Asia/Kolkata`.
+   - Clone/sync the repository to `/opt/tpo-monitor`, configure `.env` (`chmod 600 .env`), and populate `./secrets/` (`chmod 700 secrets`).
+
+2. **Start PostgreSQL & the monitor:**
    ```bash
-   cp .env.example .env
-   chmod 600 .env
-   mkdir -p secrets && chmod 700 secrets
+   cd /opt/tpo-monitor
+   docker compose up -d --build
+   docker compose ps
+   curl -s http://127.0.0.1:8000/health
    ```
-3. **Log in manually on the VPS via SSH-tunneled noVNC** (see [docs/RUNBOOK.md](docs/RUNBOOK.md) — never move a Chrome profile across machines).
-4. **Start PostgreSQL & the monitor:**
-   ```bash
-   docker-compose up -d --build
-   docker-compose ps
-   curl -s http://127.0.0.1:8000/health | jq .
-   ```
-5. **Database backups & verification:** See [docs/RUNBOOK.md](docs/RUNBOOK.md) for `pg_dump` cron setup, session rotation, and reboot verification.
 
-
-### Command to run VM SSH in windows
-
-ssh -i "D:\Programming\TPO-Pulse\tpo-monitor-vm_key.pem" aryanshaikh@172.198.139.236
+3. **Operations, Cost Control & Recovery:**
+   - Cost control, OIDC auto-start/stop, and managed identity setup: [docs/COST.md](docs/COST.md)
+   - Manual MFA login via noVNC, backups, and hardening: [docs/RUNBOOK.md](docs/RUNBOOK.md)
+   - Day-to-day operations cheat sheet: [docs/COMMANDS.md](docs/COMMANDS.md)
